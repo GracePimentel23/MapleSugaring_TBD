@@ -67,12 +67,16 @@ export interface Metric {
 
 export type StationUiStatus = "online" | "attention" | "offline";
 
+/** Derived for the card UI: a full bucket reads Complete, offline always wins. */
+export type StationDisplayStatus = "complete" | "in_progress" | "offline";
+
 export interface StationView {
   bucketId: number;
   nodeId: number;
   name: string;
   treeSpecies: string;
   status: StationUiStatus;
+  displayStatus: StationDisplayStatus;
   lastUpdated: string;
   currentLbs: number;
   capacityLbs: number;
@@ -93,6 +97,10 @@ export interface DashboardMeta {
     lowF: number;
     highF: number;
     summary: string;
+    precipIn: number;
+    snowIn: number;
+    windMph: number;
+    cloudPercent: number;
   };
   sapCondition: {
     label: string;
