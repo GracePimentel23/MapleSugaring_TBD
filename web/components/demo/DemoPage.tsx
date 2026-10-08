@@ -231,9 +231,22 @@ export default function DemoPage({ demo }: { demo: DemoState | null }) {
                 <div>
                   Tare {station.tareLbs} lbs · calibration ×{station.calibrationFactor}
                 </div>
+                {station.driftLbsPerMin !== null ? (
+                  <div style={{ color: Math.abs(station.driftLbsPerMin) >= 0.1 ? "#B45309" : undefined }}>
+                    {Math.abs(station.driftLbsPerMin) < 0.05
+                      ? "Holding steady"
+                      : `${station.driftLbsPerMin > 0 ? "Rising" : "Sinking"} ${Math.abs(station.driftLbsPerMin).toFixed(2)} lbs/min`}
+                  </div>
+                ) : null}
               </div>
             </div>
             <Sparkline points={station.recent} />
+            {!station.nodeCalibrated ? (
+              <p className="mt-2 text-xs" style={{ color: "#B45309" }}>
+                The node has never been calibrated, so its raw weight can be far off. Use the calibration
+                check below (or the node&apos;s 5 s button hold) before trusting the number.
+              </p>
+            ) : null}
             <div className="mt-4 flex flex-wrap gap-2">
               <Button busy={busy === "tare"} tone="primary" onClick={() => run("tare", "/demo/tare", { bucketId }, "Tared: the scale reads 0 lbs now.")}>
                 Tare (zero the scale)
@@ -346,6 +359,7 @@ export default function DemoPage({ demo }: { demo: DemoState | null }) {
                   <li>Switch to Maintenance mode so the plates don&apos;t raise alerts.</li>
                   <li>With the scale empty, press Tare.</li>
                   <li>Put one plate on, wait for &quot;steady&quot;, then press the button for that plate. Repeat with others.</li>
+                  <li>If it says &quot;Sinking&quot; for more than a minute, the mount is creeping: fix that first, or the calibration will be off by the drift.</li>
                   <li>Press Apply. Gym plates can be 1 to 3% off their label, so use the heaviest you trust.</li>
                 </ol>
                 <div className="mb-3 flex flex-wrap gap-2">

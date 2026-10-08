@@ -47,6 +47,28 @@ async function settledScale(db, bucket) {
   return now;
 }
 
+/**
+ * How fast the weight is changing, in lbs per minute, from the readings of the last minute (a line
+ * fit). Shows creep: a scale that keeps sinking after a weight is put on has a problem in its mount.
+ */
+function driftLbsPerMinute(rows, bucket) {
+  const cutoff = Date.now() - 60_000;
+  const points = rows
+    .filter((row) => new Date(row.measured_at).getTime() >= cutoff)
+    .map((row) => ({ t: new Date(row.measured_at).getTime() / 60_000, y: kgToLbs(netKg(row.weight_kg, bucket), 3) }));
+  if (points.length < 5) return null;
+  const n = points.length;
+  const meanT = points.reduce((sum, p) => sum + p.t, 0) / n;
+  const meanY = points.reduce((sum, p) => sum + p.y, 0) / n;
+  let top = 0;
+  let bottom = 0;
+  for (const p of points) {
+    top += (p.t - meanT) * (p.y - meanY);
+    bottom += (p.t - meanT) ** 2;
+  }
+  return bottom ? Math.round((top / bottom) * 100) / 100 : null;
+}
+
 function bucketIdOf(req) {
   return idParam(req.body?.bucketId ?? req.query.bucket);
 }
@@ -67,7 +89,7 @@ async function demoState(bucketId) {
   const chosenId = bucketId ?? newest?.bucket_id;
   if (!chosenId) return { stations: [], station: null };
   const bucket = await loadBucket(pool, chosenId);
-  const node = (await pool.query("select node_code, status, last_seen, last_rssi from node where id = $1", [bucket.node_id])).rows[0];
+  const node = (await pool.query("select node_code, status, last_seen, last_rssi, calibrated from node where id = $1", [bucket.node_id])).rows[0];
 
   const [recent, alerts, points, scale] = await Promise.all([
     pool.query(
@@ -117,6 +139,9 @@ async function demoState(bucketId) {
       exactWeightLbs: latest ? kgToLbs(netKg(latest.weight_kg, bucket), 2) : null,
       measuredAt: latest ? new Date(latest.measured_at).toISOString() : null,
       settled: scale?.settled ?? false,
+      driftLbsPerMin: driftLbsPerMinute(recent.rows, bucket),
+      // false while the node is still on its default scale (never calibrated on the device).
+      nodeCalibrated: node?.calibrated !== false,
       recent: recent.rows.reverse().map((row) => ({
         at: new Date(row.measured_at).toISOString(),
         lbs: kgToLbs(Math.max(netKg(row.weight_kg, bucket), 0), 2),
@@ -226,7 +251,7 @@ export function demoRouter() {
     const bucket = await loadBucket(pool, bucketIdOf(req));
     const { rows } = await pool.query("select known_kg, measured_kg from calibration_points where bucket_id = $1", [bucket.id]);
     const factor = calibrationFactor(rows.map((row) => ({ knownKg: row.known_kg, measuredKg: row.measured_kg })));
-    if (factor === null) throw new HttpError(409, "those points disagree too much (more than 2x); clear them and try again");
+    if (factor === null) throw new HttpError(409, "those points are more than 5x off; undo the calibration and take them again");
     await pool.query("update buckets set calibration_factor = $2 where id = $1", [bucket.id, factor]);
     res.json({ ok: true, factor });
   }));

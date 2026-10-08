@@ -19,6 +19,8 @@ export interface DemoState {
     exactWeightLbs: number | null;
     measuredAt: string | null;
     settled: boolean;
+    driftLbsPerMin: number | null;
+    nodeCalibrated: boolean;
     recent: { at: string; lbs: number }[];
   } | null;
   alerts: { id: number; alert_type: string; severity: string; message: string; created_at: string }[];

@@ -39,7 +39,8 @@ export function calibrationFactor(points) {
   }
   if (!bottom) return null;
   const factor = top / bottom;
-  return factor > 0.5 && factor < 2 ? Math.round(factor * 100_000) / 100_000 : null;
+  // Wide on purpose: a node still on its default scale (never calibrated) can be off by 2x or more.
+  return factor > 0.2 && factor < 5 ? Math.round(factor * 100_000) / 100_000 : null;
 }
 
 /** Collected or knocked over: weight falls by at least 1 kg and by at least half. */

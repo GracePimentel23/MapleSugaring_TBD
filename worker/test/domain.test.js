@@ -80,5 +80,7 @@ test("calibration factor from known weights", () => {
   const points = [5, 10, 25, 45].map((lbs) => ({ knownKg: lbs * 0.4536, measuredKg: lbs * 0.4536 * 0.98 }));
   assert.ok(Math.abs(calibrationFactor(points) - 1 / 0.98) < 0.0001);
   assert.equal(calibrationFactor([]), null);
+  // A node on its default scale read a 10 lb plate as 20.6 lb: still fixable.
+  assert.ok(Math.abs(calibrationFactor([{ knownKg: 4.536, measuredKg: 9.36 }]) - 0.4846) < 0.001);
   assert.equal(calibrationFactor([{ knownKg: 10, measuredKg: 1 }]), null); // 10x off: a mistake, not a calibration
 });
