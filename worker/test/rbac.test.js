@@ -84,8 +84,9 @@ test("components follow permissions, or an explicit list of roles", () => {
   assert.deepEqual(guest, { "nav.settings": false, "dash.card": true, "signin.prompt": true });
   const owner = visibleComponents(accessFor({ authEnabled: true, user: { role: "owner" } }), components);
   assert.deepEqual(owner, { "nav.settings": true, "dash.card": true, "signin.prompt": false });
-  // Sign-in off shows everything.
-  assert.ok(Object.values(visibleComponents(accessFor({ authEnabled: false }), components)).every(Boolean));
+  // Sign-in off shows what the owner sees: every permission, but not guest-only prompts.
+  const off = visibleComponents(accessFor({ authEnabled: false }), components);
+  assert.deepEqual(off, { "nav.settings": true, "dash.card": true, "signin.prompt": false });
 });
 
 test("requirePermission: next for allowed, 401 for guests, 403 for a signed-in role without it", () => {

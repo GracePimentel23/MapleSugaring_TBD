@@ -177,6 +177,73 @@ test("demo: modes decide what a drop means, and tare and calibration change the 
   assert.equal((await call("POST", "/demo/test-email", {})).status, 409); // not set up in tests
 });
 
+test("maintenance mode, notes, acknowledging alerts, editing collections and closed batches are audited", { skip }, async () => {
+  const station = (await call("POST", "/stations", { name: "Bucket #RD", location: "North Grove, tree 9", lat: 43.08, lon: -77.68, by: "Tess" })).body;
+  const { bucketId } = station;
+
+  // Maintenance pauses the station until it switches itself off; extending pushes that out.
+  assert.equal((await call("POST", `/stations/${bucketId}/mode`, { mode: "maintenance", minutes: 60, by: "Tess" })).status, 200);
+  let card = (await call("GET", "/stations")).body.stations.find((item) => item.bucketId === bucketId);
+  assert.equal(card.mode, "maintenance");
+  assert.equal(card.lat, 43.08);
+  const until = new Date(card.modeUntil).getTime();
+  await call("POST", `/stations/${bucketId}/mode`, { mode: "maintenance", extendMinutes: 60 });
+  card = (await call("GET", "/stations")).body.stations.find((item) => item.bucketId === bucketId);
+  assert.ok(new Date(card.modeUntil).getTime() - until >= 59 * 60_000);
+  await call("POST", `/stations/${bucketId}/mode`, { mode: "normal" });
+  assert.equal((await call("POST", `/stations/${bucketId}/mode`, { mode: "nap" })).status, 400);
+
+  // Notes on the station come back grouped by subject.
+  assert.equal((await call("POST", "/notes", { subject: "bucket", subjectId: bucketId, text: "Reseated the antenna", by: "Tess" })).status, 201);
+  const notes = (await call("GET", "/notes")).body;
+  assert.equal(notes.bucket[bucketId][0].text, "Reseated the antenna");
+  assert.equal(notes.bucket[bucketId][0].author, "Tess");
+
+  // A collection can be edited: weights, buckets and date.
+  const created = await call("POST", "/collections", { date: "2026-03-12", entries: [{ bucketId, lbs: 5 }], loggedBy: "Tess" });
+  const edited = await call("PATCH", `/collections/${created.body.id}`, {
+    date: "2026-03-13",
+    entries: [{ bucketId, lbs: 6.5, collectedBy: "Sam" }],
+    notes: "Clear sap",
+  });
+  assert.equal(edited.status, 200);
+  const collection = (await call("GET", "/collections")).body.find((item) => item.id === created.body.id);
+  assert.equal(collection.date, "2026-03-13");
+  assert.equal(collection.entries[0].lbs, 6.5);
+  assert.equal(collection.entries[0].collectedBy, "Sam");
+  assert.equal(collection.notes, "Clear sap");
+
+  // Acknowledging records who took it; resolving records who fixed it.
+  await call("POST", "/ingest", {
+    gateway: "GW-TEST",
+    packet: { id: "LCA", k: "live", s: 1, w: 11, hx: 1, received_at: new Date().toISOString() },
+  });
+  const alert = (await call("GET", "/alerts")).body.find((item) => item.alert_type === "bucket_full" && !item.acknowledged_at);
+  assert.ok(alert, "a full alert to work with");
+  await call("PATCH", `/alerts/${alert.id}`, { acknowledged: true, by: "Tess" });
+  let row = (await call("GET", "/alerts")).body.find((item) => item.id === alert.id);
+  assert.equal(row.acknowledged_by, "Tess");
+  await call("PATCH", `/alerts/${alert.id}`, { is_resolved: true, by: "Tess" });
+  row = (await call("GET", "/alerts?all")).body.find((item) => item.id === alert.id);
+  assert.equal(row.is_resolved, true);
+  assert.equal(row.resolved_by, "Tess");
+
+  // Closing a batch, then editing it again, is written to the audit log.
+  const batch = (await call("POST", "/batches", { date: "2026-03-13", sapInLbs: 30 })).body;
+  assert.equal((await call("PATCH", `/batches/${batch.id}`, { status: "completed", syrupOutLbs: 0.8, brix: 66.5, boilMinutes: 190 })).status, 200);
+  assert.equal((await call("PATCH", `/batches/${batch.id}`, { brix: 67 })).status, 200); // sign-in off: owner rights
+  const saved = (await call("GET", "/batches")).body.find((item) => item.id === batch.id);
+  assert.equal(saved.boilMinutes, 190);
+
+  const audit = (await call("GET", "/audit")).body;
+  const actions = audit.map((entry) => entry.action);
+  for (const action of ["Maintenance mode on", "Extended maintenance", "Edited collection", "Closed batch", "Overrode closed batch"]) {
+    assert.ok(actions.includes(action), action);
+  }
+  assert.equal(audit.find((entry) => entry.action === "Maintenance mode on").actor, "Tess");
+  assert.equal(audit.find((entry) => entry.action === "Overrode closed batch").change, "Brix: 66.5° to 67°");
+});
+
 // Runs last: once a gateway key exists, ingest without a key is refused.
 test("a gateway key is required once one exists, and it names the gateway", { skip }, async () => {
   const created = await call("POST", "/gateway-keys", { gateway: "GW-KEYED" });
