@@ -7,6 +7,8 @@ import type { NextConfig } from "next";
 const workerUrl = process.env.WORKER_URL?.trim().replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
+  // Hide the floating "N" route badge in dev; it covered the phone tab bar.
+  devIndicators: false,
   // web/ is its own app inside the monorepo (the root package.json only holds dev tooling),
   // so pin the project root here instead of letting Next pick the repo root's lockfile.
   turbopack: {

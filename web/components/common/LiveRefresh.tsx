@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import type { DataSource } from "@/lib/data/source";
+import type { DataSource } from "@/lib/live/types";
 
 /**
  * Keeps the page live: every few seconds it asks the worker for GET /live (a short version string)
@@ -48,14 +48,14 @@ export default function LiveRefresh({
   return (
     <span
       className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
-      title={live ? `Live data, refreshing every ${seconds}s` : "API not connected: showing sample data"}
+      title={live ? `Live data, refreshing every ${seconds}s` : "The API is not connected"}
       style={{
         background: live ? "rgba(22,163,74,0.1)" : "rgba(245,158,11,0.12)",
         color: live ? "#15803D" : "#B45309",
       }}
     >
       <span style={{ fontSize: 8 }}>●</span>
-      {live ? "Live" : "Sample data"}
+      {live ? "Live" : "Offline"}
     </span>
   );
 }

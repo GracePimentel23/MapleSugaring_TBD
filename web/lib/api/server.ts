@@ -47,8 +47,18 @@ export interface SessionUser {
   id: number;
   email: string;
   name: string;
+  pronouns?: string | null;
   /** A role name from worker/src/rbac.config.js, e.g. "member", "manager", "owner". */
   role: string;
+}
+
+/** One role (or "guest") from worker/src/rbac.config.js, with its permissions expanded. */
+export interface RoleSummary {
+  name: string;
+  label: string;
+  description: string;
+  assignable: boolean;
+  permissions: string[];
 }
 
 /** GET /auth/me: who is looking and what they may see and do. Roles are in worker/src/rbac.config.js. */
@@ -64,6 +74,10 @@ export interface Access {
   components: Record<string, boolean>;
   /** With sign-in off: the "View as" choices for testing ("all", "guest", roles...). null with sign-in on. */
   viewAs: string[] | null;
+  /** Every view (guest first) and what it may do, for labels and the Settings permissions table. */
+  roles: RoleSummary[];
+  /** permission id -> what it lets you do */
+  permissionLabels: Record<string, string>;
 }
 
 /** Sign-in state from the worker; null when the worker is unset or down (sample-data mode: no limits). */
