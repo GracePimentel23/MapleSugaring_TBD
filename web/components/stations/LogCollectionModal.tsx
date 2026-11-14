@@ -91,6 +91,16 @@ export default function LogCollectionModal({
       : null,
   );
   const [showReceipt, setShowReceipt] = useState(false);
+  // Guided: what came off the scale is the weight before emptying minus what it reads now, so a
+  // bucket that was only partly emptied logs what was taken. Until the scale drops (or someone types
+  // a weight), it shows the weight before emptying.
+  const [guidedTouched, setGuidedTouched] = useState(false);
+  const guidedStation = guided ? stations.find((station) => station.bucketId === guided.bucketId) : undefined;
+  const removedLbs =
+    guided && guidedStation ? Math.round(Math.max(guided.lbs - guidedStation.currentLbs, 0) * 10) / 10 : 0;
+  const hasDropped = removedLbs >= 0.5;
+  const lbsFor = (item: Picked) =>
+    guided?.bucketId === item.bucketId && !guidedTouched ? String(hasDropped ? removedLbs : guided.lbs) : item.lbs;
 
   // Anyone whose role may log collections, and whose account is active.
   const collectors = members
@@ -107,7 +117,7 @@ export default function LogCollectionModal({
   );
   const entries: CollectionEntry[] = picked.map((item) => ({
     bucketId: item.bucketId,
-    lbs: Math.round(Number.parseFloat(item.lbs) * 10) / 10,
+    lbs: Math.round(Number.parseFloat(lbsFor(item)) * 10) / 10,
     collectedBy: collectedBy.trim() || user.name,
   }));
   const valid = entries.length > 0 && entries.every((entry) => Number.isFinite(entry.lbs) && entry.lbs > 0) && !saving;
@@ -297,7 +307,9 @@ export default function LogCollectionModal({
                       <span className="block truncate font-sans text-body font-semibold">{station?.name}</span>
                       <span className="block truncate text-sm text-muted">
                         {guided?.bucketId === item.bucketId
-                          ? "Weight before emptying"
+                          ? hasDropped && !guidedTouched && guidedStation
+                            ? `Removed: ${weight(guided.lbs)} before, ${weight(guidedStation.currentLbs)} now`
+                            : "Weight before emptying"
                           : `Last reading ${station ? weight(station.currentLbs, true, true) : "—"}`}
                       </span>
                     </span>
@@ -306,14 +318,15 @@ export default function LogCollectionModal({
                         type="number"
                         inputMode="decimal"
                         aria-label={`Weight from ${station?.name}`}
-                        value={item.lbs}
-                        onChange={(event) =>
+                        value={lbsFor(item)}
+                        onChange={(event) => {
+                          if (guided?.bucketId === item.bucketId) setGuidedTouched(true);
                           setPicked((current) =>
                             current.map((entry) =>
                               entry.bucketId === item.bucketId ? { ...entry, lbs: event.target.value } : entry,
                             ),
-                          )
-                        }
+                          );
+                        }}
                         className="w-full min-w-0 bg-transparent text-right font-sans text-lg font-semibold outline-none"
                       />
                       <span className="text-sm text-muted">lbs</span>
