@@ -36,6 +36,11 @@ export interface UserResolution extends AlertStamp {
    * app's matching alert stays hidden only until the worker raises a new one.
    */
   alertId?: number;
+  /**
+   * Resolved by emptying the bucket (Finished Collection). The collection cleared the condition, so
+   * this only goes in the Resolved list: if the bucket fills again the same day, it alerts again.
+   */
+  cleared?: boolean;
 }
 
 /** How a worker alert was resolved; the worker keeps who and when, this browser keeps how. */
@@ -109,7 +114,7 @@ interface StationStateValue {
   /** How worker alerts were resolved, by alert id (demo storage) */
   alertNotes: AlertNote[];
   /** Mark an alert handled, with a note of how (shown under Resolved) */
-  resolve: (alert: ClubAlert, note?: string) => void;
+  resolve: (alert: ClubAlert, note?: string, options?: { cleared?: boolean }) => void;
   snoozes: Snooze[];
   /** Put an alert off for `hours`; it comes back as a reminder after that */
   snooze: (alert: ClubAlert, hours: number) => void;
@@ -267,7 +272,7 @@ export default function StationStateProvider({ children }: { children: ReactNode
   );
 
   const resolve = useCallback(
-    (alert: ClubAlert, note?: string) => {
+    (alert: ClubAlert, note?: string, options?: { cleared?: boolean }) => {
       setSnoozes((current) => current.filter((item) => item.key !== alert.key));
       if (alert.alertId) {
         // Demo alerts (negative ids, lib/demo/scenario.ts) have no worker row; they only hide here.
@@ -291,6 +296,7 @@ export default function StationStateProvider({ children }: { children: ReactNode
           date: day.date,
           note,
           alertId: alert.alertId,
+          ...(options?.cleared ? { cleared: true } : {}),
         },
         ...current.filter((item) => item.date > weekAgo),
       ]);
@@ -342,7 +348,7 @@ export default function StationStateProvider({ children }: { children: ReactNode
     (bucketId: number, note: string) => {
       const session = emptying.find((item) => item.bucketId === bucketId);
       endEmptying(bucketId);
-      if (session?.alert) resolve(session.alert, note);
+      if (session?.alert) resolve(session.alert, note, { cleared: true });
     },
     [emptying, endEmptying, resolve],
   );
@@ -464,7 +470,7 @@ export function useAlerts() {
     // Resolved today stays hidden today. One tied to a worker alert row only hides that row's alert
     // (or the app's copy of it once the row is closed), so a bucket that fills again still alerts.
     const resolvedToday = new Map(
-      resolutions.filter((item) => item.date === day.date).map((item) => [item.key, item.alertId]),
+      resolutions.filter((item) => item.date === day.date && !item.cleared).map((item) => [item.key, item.alertId]),
     );
     const isResolved = (alert: ClubAlert) =>
       resolvedToday.has(alert.key) &&
