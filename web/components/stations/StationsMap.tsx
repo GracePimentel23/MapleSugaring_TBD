@@ -370,6 +370,11 @@ export default function StationsMap({
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        // Focusing a pin (Tab, screen readers) can scroll this clipped box; panning is done with `pan`.
+        onScroll={(event) => {
+          event.currentTarget.scrollLeft = 0;
+          event.currentTarget.scrollTop = 0;
+        }}
         className={`relative ${heightClass} touch-none overflow-hidden bg-[#E4EDDC] select-none`}
         style={{ cursor: dragging ? "grabbing" : onPlace ? "crosshair" : "grab" }}
       >
