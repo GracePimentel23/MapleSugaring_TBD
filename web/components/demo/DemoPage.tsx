@@ -19,13 +19,9 @@ const MODES: { id: StationMode; label: string; help: string; color: string; bg: 
     color: "#15803D",
     bg: "rgba(22,163,74,0.1)",
   },
-  {
-    id: "collection",
-    label: "Collection",
-    help: "Emptying the bucket: the sap taken out is logged as a collection, no alert.",
-    color: "#1D4ED8",
-    bg: "rgba(59,130,246,0.12)",
-  },
+  // No "collection" mode here: the worker would log the drop on its own (outside any collection,
+  // but still in the season totals), and Start Collection on the alert logs it again. Emptying a
+  // bucket goes through Start Collection, which pauses alerts with maintenance mode instead.
   {
     id: "maintenance",
     label: "Maintenance",
