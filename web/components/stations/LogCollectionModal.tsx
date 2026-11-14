@@ -95,12 +95,17 @@ export default function LogCollectionModal({
   // bucket that was only partly emptied logs what was taken. Until the scale drops (or someone types
   // a weight), it shows the weight before emptying.
   const [guidedTouched, setGuidedTouched] = useState(false);
+  // Ice lifted out of the bucket before emptying it: the scale reading once the ice was out. Ice is
+  // nearly pure water, so it is not sap; the drop it caused is kept apart and only the sap is logged.
+  const [iceOutLbs, setIceOutLbs] = useState<number | null>(null);
   const guidedStation = guided ? stations.find((station) => station.bucketId === guided.bucketId) : undefined;
+  const sapBeforeLbs = guided ? (iceOutLbs ?? guided.lbs) : 0;
+  const iceLbs = guided && iceOutLbs !== null ? Math.round(Math.max(guided.lbs - iceOutLbs, 0) * 10) / 10 : 0;
   const removedLbs =
-    guided && guidedStation ? Math.round(Math.max(guided.lbs - guidedStation.currentLbs, 0) * 10) / 10 : 0;
+    guided && guidedStation ? Math.round(Math.max(sapBeforeLbs - guidedStation.currentLbs, 0) * 10) / 10 : 0;
   const hasDropped = removedLbs >= 0.5;
   const lbsFor = (item: Picked) =>
-    guided?.bucketId === item.bucketId && !guidedTouched ? String(hasDropped ? removedLbs : guided.lbs) : item.lbs;
+    guided?.bucketId === item.bucketId && !guidedTouched ? String(hasDropped ? removedLbs : sapBeforeLbs) : item.lbs;
 
   // Anyone whose role may log collections, and whose account is active.
   const collectors = members
@@ -154,7 +159,10 @@ export default function LogCollectionModal({
         loggedBy: collectedBy.trim() || user.name,
         // Always today: a collection is logged when it happens.
         date: day.date,
-        note: note.trim(),
+        // The worker has no ice field, so ice taken out is kept in the note.
+        note: [note.trim(), iceLbs > 0 ? `Ice removed: ${iceLbs} lbs, not counted as sap` : ""]
+          .filter(Boolean)
+          .join(" · "),
       });
       setSaving(false);
       if (!id) return;
@@ -165,7 +173,10 @@ export default function LogCollectionModal({
       const target = guided.into
         ? `Collection #${String(guided.into.collectionNumber).padStart(2, "0")}`
         : "a new collection";
-      finishEmptying(guided.bucketId, `Emptied, ${amount} lbs into ${target}`);
+      finishEmptying(
+        guided.bucketId,
+        `Emptied, ${amount} lbs into ${target}${iceLbs > 0 ? ` (${iceLbs} lbs of ice removed first)` : ""}`,
+      );
     }
     setPicked([]);
     setShowReceipt(true);
@@ -206,6 +217,7 @@ export default function LogCollectionModal({
             {weight(Math.round(total * 10) / 10)} from {saved.entries.length} bucket
             {saved.entries.length === 1 ? "" : "s"}
             {batch ? `, added to ${batch.batch.batchNumber}` : ", not in a batch yet"}.
+            {iceLbs > 0 ? ` ${weight(iceLbs)} of ice was removed first and is not counted.` : ""}
           </p>
         </div>
         <ul className="my-5 divide-y divide-border rounded-2xl border border-border px-5">
@@ -308,8 +320,10 @@ export default function LogCollectionModal({
                       <span className="block truncate text-sm text-muted">
                         {guided?.bucketId === item.bucketId
                           ? hasDropped && !guidedTouched && guidedStation
-                            ? `Removed: ${weight(guided.lbs)} before, ${weight(guidedStation.currentLbs)} now`
-                            : "Weight before emptying"
+                            ? `Removed: ${weight(sapBeforeLbs)} ${iceOutLbs !== null ? "after the ice" : "before"}, ${weight(guidedStation.currentLbs)} now`
+                            : iceOutLbs !== null
+                              ? "Sap before emptying, ice not counted"
+                              : "Weight before emptying"
                           : `Last reading ${station ? weight(station.currentLbs, true, true) : "—"}`}
                       </span>
                     </span>
@@ -349,6 +363,43 @@ export default function LogCollectionModal({
             </ul>
           )}
         </div>
+
+        {guided && guidedStation && !saved ? (
+          iceOutLbs === null ? (
+            <button
+              type="button"
+              onClick={() => {
+                setGuidedTouched(false);
+                setIceOutLbs(guidedStation.currentLbs);
+              }}
+              className="flex w-full items-center gap-3 rounded-xl border border-dashed border-border px-4 py-2.5 text-left transition-colors hover:border-accent-mid hover:bg-accent-light"
+            >
+              <PlusIcon size={16} className="shrink-0 text-muted" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-sans text-body font-semibold">Ice removed</span>
+                <span className="block text-sm text-muted">
+                  Took ice out first? Put the bucket back, then tap so the ice is not counted as sap. Scale
+                  now: {weight(guidedStation.currentLbs, true, true)}.
+                </span>
+              </span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-3 rounded-xl bg-[#E4ECF2] px-4 py-2.5 text-[#2E4A62]">
+              <span className="min-w-0 flex-1">
+                <span className="block font-sans text-body font-semibold">Ice removed: {weight(iceLbs)}</span>
+                <span className="block text-sm">Not counted as sap. It is noted on the collection.</span>
+              </span>
+              <button
+                type="button"
+                aria-label="Undo ice removed"
+                onClick={() => setIceOutLbs(null)}
+                className="rounded-lg p-1 hover:bg-white"
+              >
+                <CloseIcon size={16} />
+              </button>
+            </div>
+          )
+        ) : null}
 
         {saved ? null : (
           <Field label="Batch">
