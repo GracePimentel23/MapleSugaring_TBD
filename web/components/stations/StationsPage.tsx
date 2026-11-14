@@ -244,7 +244,7 @@ export default function StationsPage() {
         Where each bucket sits around the Lobozzo Alumni House. Ring color shows its status. Drag the map to look
         around, tap a pin to open that station.
         {can("stations:manage")
-          ? " Drag a pin to move its bucket, or use Edit Station, Use my location while standing at the tree."
+          ? " To move a bucket, press Move Pins and drag it, or use Edit Station."
           : null}
       </p>
 
@@ -253,7 +253,7 @@ export default function StationsPage() {
           stations={visible}
           highlightedId={focusedBucketId}
           onSelect={(bucketId) => setOpenBucket(bucketId)}
-          onMove={can("stations:manage") ? (bucketId, spot) => void saveStation(bucketId, spot) : undefined}
+          onMove={can("stations:manage") ? (bucketId, spot) => void saveStation(bucketId, { lat: spot.lat, lon: spot.lon }) : undefined}
         />
       </Card>
 

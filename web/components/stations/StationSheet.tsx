@@ -6,6 +6,7 @@ import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useSession } from "@/components/session/SessionProvider";
 import LogCollectionModal from "@/components/stations/LogCollectionModal";
 import { EditBucketModal, NotesList } from "@/components/stations/StationForms";
+import StationsMap from "@/components/stations/StationsMap";
 import StatusBadge from "@/components/stations/StatusBadge";
 import { useStationCards, useStationState } from "@/components/stations/StationStateProvider";
 import { lineCursor, tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle } from "@/components/ui/chartTheme";
@@ -132,6 +133,25 @@ function StationDetail({
             </LineChart>
           </ResponsiveContainer>
         </div>
+      )}
+
+      {/* Where it hangs, on the same map as the Stations page. */}
+      <h3 className="mt-5 mb-2 font-sans text-base font-semibold">On the map</h3>
+      {station.hasPosition ? (
+        <div className="overflow-hidden rounded-xl border border-border">
+          <StationsMap
+            stations={[station]}
+            highlightedId={station.bucketId}
+            onSelect={() => {}}
+            focus={{ lat: station.lat, lon: station.lon }}
+            heightClass="h-[180px]"
+          />
+        </div>
+      ) : (
+        <p className="rounded-xl bg-bg px-4 py-3 text-sm text-muted">
+          Not placed on the map yet.
+          {shows("stations.manage") ? " Edit Station to drop its pin or use your location at the tree." : ""}
+        </p>
       )}
 
       {can("stations:maintenance") ? (

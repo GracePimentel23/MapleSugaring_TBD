@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { GROVE_CENTER } from "@/lib/live/place";
-import { NorthIcon } from "@/components/icons";
+import { LockIcon, NorthIcon } from "@/components/icons";
 import { stationStatusMeta } from "@/lib/selectors/stations";
 import type { StationView } from "@/lib/types/schema";
 import { formatLbsNumber } from "@/lib/units";
@@ -166,6 +166,26 @@ function StationMarker({
   );
 }
 
+/** The device's own location: a blue dot inside a circle as wide as its accuracy. */
+function YouAreHere({ you, zoom, origin }: { you: MapSpot & { accuracy: number }; zoom: number; origin: Point }) {
+  const point = project(you.lat, you.lon, zoom);
+  // Metres per pixel at this latitude and zoom, for the accuracy circle.
+  const metresPerPixel = (156_543.03 * Math.cos((you.lat * Math.PI) / 180)) / 2 ** zoom;
+  const radius = Math.min(Math.max(you.accuracy / metresPerPixel, 10), 600);
+  return (
+    <span
+      className="pointer-events-none absolute"
+      style={{ left: Math.round((point.x - origin.x) * 10) / 10, top: Math.round((point.y - origin.y) * 10) / 10 }}
+    >
+      <span
+        className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#2E6FD8]/40 bg-[#2E6FD8]/15"
+        style={{ width: radius * 2, height: radius * 2 }}
+      />
+      <span className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#2E6FD8] shadow" />
+    </span>
+  );
+}
+
 function MapButton({
   label,
   onClick,
@@ -191,18 +211,42 @@ function MapButton({
   );
 }
 
+export interface MapSpot {
+  lat: number;
+  lon: number;
+}
+
 export default function StationsMap({
   stations,
   highlightedId,
   onSelect,
   onMove,
+  moveMode,
+  onPlace,
+  focus,
+  you,
+  heightClass = "h-[360px] md:h-[440px]",
 }: {
   stations: StationView[];
   highlightedId: number | null;
   onSelect: (bucketId: number) => void;
-  /** Given to people who may move stations: a pin dropped somewhere new saves its spot. */
-  onMove?: (bucketId: number, spot: { lat: number; lon: number }) => void;
+  /** Given to people who may move stations: a pin dropped somewhere new reports its spot. */
+  onMove?: (bucketId: number, spot: MapSpot) => void;
+  /**
+   * "toggle" (the default with onMove): pins stay put until Move Pins is pressed, so nobody moves
+   * one by accident. "always": the one pin on a picker map can be dragged right away.
+   */
+  moveMode?: "toggle" | "always";
+  /** A tap on the map itself (not a pin) puts the pin there: the station form's picker. */
+  onPlace?: (spot: MapSpot) => void;
+  /** Center the view here instead of the grove, and follow it when it changes. */
+  focus?: MapSpot | null;
+  /** The device's own location, drawn as a blue dot with its accuracy circle. */
+  you?: (MapSpot & { accuracy: number }) | null;
+  heightClass?: string;
 }) {
+  const [unlocked, setUnlocked] = useState(false);
+  const canMove = Boolean(onMove) && (moveMode === "always" || unlocked);
   // Where a pin was just dropped, shown until the saved spot comes back from the API.
   const [dropped, setDropped] = useState<Record<number, { lat: number; lon: number }>>({});
   const containerRef = useRef<HTMLDivElement>(null);
@@ -226,11 +270,20 @@ export default function StationsMap({
     return () => observer.disconnect();
   }, []);
 
-  // Everything is positioned relative to the grove centre, which keeps CSS
-  // offsets small (global pixel coordinates at zoom 18+ are tens of millions).
-  const origin = project(GROVE_CENTER.lat, GROVE_CENTER.lon, zoom);
+  // Everything is positioned relative to the map's centre point (the grove, or `focus`), which
+  // keeps CSS offsets small (global pixel coordinates at zoom 18+ are tens of millions).
+  const center = focus ?? GROVE_CENTER;
+  const origin = project(center.lat, center.lon, zoom);
   const view = { x: origin.x + pan.x, y: origin.y + pan.y };
   const limit = PAN_LIMIT * 2 ** (zoom - DEFAULT_ZOOM);
+
+  // A new focus (a pin placed, your location found) brings the view back to it.
+  const focusKey = focus ? `${focus.lat.toFixed(5)},${focus.lon.toFixed(5)}` : "";
+  const [seenFocus, setSeenFocus] = useState(focusKey);
+  if (seenFocus !== focusKey) {
+    setSeenFocus(focusKey);
+    setPan({ x: 0, y: 0 });
+  }
 
   const firstTileX = Math.floor((view.x - size.width / 2) / TILE_SIZE);
   const lastTileX = Math.floor((view.x + size.width / 2) / TILE_SIZE);
@@ -288,9 +341,23 @@ export default function StationsMap({
   }
 
   function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointerId !== event.pointerId) return;
+    const current = drag.current;
+    if (current?.pointerId !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
+    // A tap (not a drag) on the picker map puts the pin where you tapped.
+    if (!current.moved && onPlace && event.type === "pointerup") {
+      const rect = event.currentTarget.getBoundingClientRect();
+      onPlace(
+        unproject(
+          {
+            x: view.x + event.clientX - rect.left - rect.width / 2,
+            y: view.y + event.clientY - rect.top - rect.height / 2,
+          },
+          zoom,
+        ),
+      );
+    }
   }
 
   const centred = pan.x === 0 && pan.y === 0 && zoom === DEFAULT_ZOOM;
@@ -303,8 +370,8 @@ export default function StationsMap({
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        className="relative h-[360px] touch-none overflow-hidden bg-[#E4EDDC] select-none md:h-[440px]"
-        style={{ cursor: dragging ? "grabbing" : "grab" }}
+        className={`relative ${heightClass} touch-none overflow-hidden bg-[#E4EDDC] select-none`}
+        style={{ cursor: dragging ? "grabbing" : onPlace ? "crosshair" : "grab" }}
       >
         {/* Moves with the drag; its origin is the grove centre. */}
         <div
@@ -328,8 +395,11 @@ export default function StationsMap({
             />
           ))}
 
+          {you ? <YouAreHere you={you} zoom={zoom} origin={origin} /> : null}
+
           {stations.map((station, index) => {
-            const spot = dropped[station.bucketId] ?? { lat: station.lat, lon: station.lon };
+            // On the picker map the form holds the spot; on the Stations map a dropped pin waits for the save.
+            const spot = (moveMode !== "always" ? dropped[station.bucketId] : undefined) ?? { lat: station.lat, lon: station.lon };
             const point = project(spot.lat, spot.lon, zoom);
             const firstInArea =
               stations.findIndex((item) => item.location === station.location) === index;
@@ -343,7 +413,7 @@ export default function StationsMap({
                 showLocation={firstInArea}
                 onSelect={() => onSelect(station.bucketId)}
                 onMoveEnd={
-                  onMove
+                  onMove && canMove
                     ? (moved) => {
                         const next = unproject({ x: point.x + moved.x, y: point.y + moved.y }, zoom);
                         setDropped((current) => ({ ...current, [station.bucketId]: next }));
@@ -390,6 +460,25 @@ export default function StationsMap({
         <span className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-md bg-white/85 px-1.5 py-0.5 text-xs font-medium text-muted">
           N <NorthIcon size={12} />
         </span>
+
+        {onMove && moveMode !== "always" ? (
+          <button
+            type="button"
+            onClick={() => setUnlocked((current) => !current)}
+            aria-pressed={unlocked}
+            className={`absolute bottom-3 left-3 z-20 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-sans text-sm font-semibold shadow-sm transition-colors ${
+              unlocked ? "border-accent bg-accent text-white" : "border-border bg-white text-text hover:bg-bg"
+            }`}
+          >
+            <LockIcon size={15} />
+            {unlocked ? "Done Moving" : "Move Pins"}
+          </button>
+        ) : null}
+        {unlocked && moveMode !== "always" ? (
+          <span className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-lg bg-white/90 px-3 py-1.5 text-sm text-text shadow-sm max-md:hidden">
+            Drag a pin to move its bucket. It saves when you let go.
+          </span>
+        ) : null}
 
         <a
           href="https://www.openstreetmap.org/copyright"
