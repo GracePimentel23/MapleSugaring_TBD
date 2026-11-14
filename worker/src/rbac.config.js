@@ -48,8 +48,9 @@ export const PERMISSIONS = {
 export const GUEST = {
   label: "Guest",
   description: "Not signed in. The public view of today's sap activity.",
-  // demo:use is temporary (sponsor video): remove it here to hide the Demo tab from signed-out visitors.
-  can: ["dashboard:view", "stations:view", "demo:use"],
+  // The Demo tab (tare, modes, reset history, calibration) is for signed-in owners only; add "demo:use"
+  // here to show it to signed-out visitors again.
+  can: ["dashboard:view", "stations:view"],
 };
 
 // The order here is the order an owner sees in a role picker.

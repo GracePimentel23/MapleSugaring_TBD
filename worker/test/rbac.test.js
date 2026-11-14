@@ -33,7 +33,7 @@ test("roles inherit, and each one can do strictly more than the one before", () 
 });
 
 test("guests can only read the dashboard and stations (and the temporary demo); only owners manage people", () => {
-  assert.deepEqual(sorted(permissionsFor("guest")), ["dashboard:view", "demo:use", "stations:view"]);
+  assert.deepEqual(sorted(permissionsFor("guest")), ["dashboard:view", "stations:view"]);
   for (const role of ["guest", "member", "manager"]) assert.equal(permissionsFor(role).has("users:manage"), false, role);
 });
 
