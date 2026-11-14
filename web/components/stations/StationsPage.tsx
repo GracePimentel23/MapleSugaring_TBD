@@ -120,7 +120,7 @@ function StatusLegend() {
 export default function StationsPage() {
   const stations = useStationCards();
   const { can } = useSession();
-  const { focusedBucketId, clearFocus } = useStationState();
+  const { focusedBucketId, clearFocus, saveStation } = useStationState();
   const [filter, setFilter] = useState<StationFilter>("all");
   const [urgentFirst, setUrgentFirst] = useState(true);
   const [showLegend, setShowLegend] = useState(false);
@@ -241,8 +241,11 @@ export default function StationsPage() {
 
       <h2 className="font-sans text-2xl font-bold max-md:pt-4">Sugarbush Map</h2>
       <p className="mt-1 mb-5 max-w-2xl text-sm text-muted">
-        Where each bucket sits around the Lobozzo Alumni House. Ring color shows its status. Drag to move, tap a pin to
-        open that station.
+        Where each bucket sits around the Lobozzo Alumni House. Ring color shows its status. Drag the map to look
+        around, tap a pin to open that station.
+        {can("stations:manage")
+          ? " Drag a pin to move its bucket, or use Edit Station, Use my location while standing at the tree."
+          : null}
       </p>
 
       <Card className="p-4">
@@ -250,6 +253,7 @@ export default function StationsPage() {
           stations={visible}
           highlightedId={focusedBucketId}
           onSelect={(bucketId) => setOpenBucket(bucketId)}
+          onMove={can("stations:manage") ? (bucketId, spot) => void saveStation(bucketId, spot) : undefined}
         />
       </Card>
 

@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { CrosshairIcon } from "@/components/icons";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useStationCards, useStationState } from "@/components/stations/StationStateProvider";
 import Select from "@/components/ui/Select";
 import { Button, Field, InfoBox, inputClass, Modal } from "@/components/ui/ui";
 import type { StationNote, StationView } from "@/lib/types/schema";
+import { useMyLocation } from "@/lib/useMyLocation";
 
 /** A number from a form field, or undefined when it is empty or not a number. */
 function numberOrUndefined(value: string): number | undefined {
@@ -171,12 +173,68 @@ function NotesField({
   );
 }
 
+/** Where the bucket sits on the Sugarbush map, if it has been placed. */
+export interface MapSpot {
+  lat: number;
+  lon: number;
+  /** Metres, when it came from the device's location */
+  accuracy?: number;
+}
+
+/**
+ * "I'm here": puts the bucket on the map at the device's location. Optional; if location is
+ * blocked or unavailable it says so, and the pin can still be dragged on the Stations map.
+ */
+function MapSpotField({
+  value,
+  placedBefore,
+  onChange,
+}: {
+  value: MapSpot | null;
+  /** The station already has a spot on the map (editing) */
+  placedBefore: boolean;
+  onChange: (spot: MapSpot) => void;
+}) {
+  const { locate, status, message } = useMyLocation();
+  const summary = value
+    ? `At your location${value.accuracy ? ` (within about ${value.accuracy} m)` : ""}. Saved with the station.`
+    : placedBefore
+      ? "Placed on the Sugarbush map."
+      : "Not on the map yet.";
+
+  return (
+    <div>
+      <span className="mb-1.5 block text-sm text-muted">Map spot (optional)</span>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bg px-4 py-3">
+        <span className="min-w-0 flex-1 text-sm">{summary}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0 border-border text-text"
+          disabled={status === "locating"}
+          onClick={async () => {
+            const found = await locate();
+            if (found) onChange(found);
+          }}
+        >
+          <CrosshairIcon size={16} />
+          {status === "locating" ? "Finding you…" : "Use my location"}
+        </Button>
+      </div>
+      <span className="mt-1 block text-sm text-muted">
+        {message ?? "Stand next to the tree and tap Use my location, or drag the pin on the Stations map."}
+      </span>
+    </div>
+  );
+}
+
 export function AddStationModal({ onClose }: { onClose: () => void }) {
   const { addStation } = useStationState();
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
   const [target, setTarget] = useState("");
   const [sensorId, setSensorId] = useState("");
+  const [spot, setSpot] = useState<MapSpot | null>(null);
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
   const nameError = useStationNameError(name);
@@ -191,6 +249,7 @@ export function AddStationModal({ onClose }: { onClose: () => void }) {
       location: cleanName(location),
       capacityLbs: numberOrUndefined(target),
       nodeCode: sensorId.trim() || undefined,
+      ...(spot ? { lat: spot.lat, lon: spot.lon } : {}),
     });
     setSaving(false);
     if (ok) onClose();
@@ -235,6 +294,7 @@ export function AddStationModal({ onClose }: { onClose: () => void }) {
         >
           <LocationSelect value={location} onChange={setLocation} />
         </Field>
+        <MapSpotField value={spot} placedBefore={false} onChange={setSpot} />
         {/* Optional: left empty, the worker uses its standard bucket size. */}
         <InfoBox label="Target weight (optional)" className="focus-within:ring-2 focus-within:ring-accent-mid">
           <BoxInput label="Target weight" value={target} onChange={setTarget} unit="lbs" placeholder="25" />
@@ -263,6 +323,7 @@ export function EditBucketModal({ station, onClose }: { station: StationView; on
   const [location, setLocation] = useState(station.location === "No location set" ? "" : station.location);
   const [target, setTarget] = useState(String(station.capacityLbs));
   const [note, setNote] = useState("");
+  const [spot, setSpot] = useState<MapSpot | null>(null);
   const [saving, setSaving] = useState(false);
 
   const nameError = useStationNameError(name, station.bucketId);
@@ -277,6 +338,7 @@ export function EditBucketModal({ station, onClose }: { station: StationView; on
       ...(cleanName(name) !== station.name ? { name: cleanName(name) } : {}),
       ...(cleanName(location) !== station.location ? { location: cleanName(location) } : {}),
       ...(capacityLbs !== undefined && capacityLbs !== station.capacityLbs ? { capacityLbs } : {}),
+      ...(spot ? { lat: spot.lat, lon: spot.lon } : {}),
     };
     let ok = true;
     if (Object.keys(changes).length) ok = await saveStation(station.bucketId, changes);
@@ -316,6 +378,7 @@ export function EditBucketModal({ station, onClose }: { station: StationView; on
         >
           <LocationSelect value={location} onChange={setLocation} />
         </Field>
+        <MapSpotField value={spot} placedBefore={station.hasPosition} onChange={setSpot} />
         <div className="grid grid-cols-2 gap-3">
           <InfoBox label="Current" value={weight(station.currentLbs, false, true)} unit={weightUnit} />
           <InfoBox label="Target" className="focus-within:ring-2 focus-within:ring-accent-mid">

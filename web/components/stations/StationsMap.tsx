@@ -47,6 +47,15 @@ function project(lat: number, lon: number, zoom: number): Point {
   };
 }
 
+/** Global pixel position at `zoom` -> lat/lon, the inverse of project(). */
+function unproject(point: Point, zoom: number): { lat: number; lon: number } {
+  const scale = TILE_SIZE * 2 ** zoom;
+  const lon = (point.x / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * point.y) / scale;
+  const lat = (180 / Math.PI) * Math.atan(Math.sinh(n));
+  return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 };
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -57,6 +66,7 @@ function StationMarker({
   highlighted,
   showLocation,
   onSelect,
+  onMoveEnd,
 }: {
   station: StationView;
   position: Point;
@@ -64,16 +74,63 @@ function StationMarker({
   /** Label the area once, under the first pin in it */
   showLocation: boolean;
   onSelect: () => void;
+  /** Set for people who may move stations: the pin can be dragged, and this gets how far it went. */
+  onMoveEnd?: (offset: Point) => void;
 }) {
   const meta = stationStatusMeta[station.status];
+  // Dragging the pin (Managers and up): how far it has moved, and whether the press became a drag.
+  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
+  const press = useRef<{ pointerId: number; start: Point; moved: boolean } | null>(null);
+  const justMoved = useRef(false);
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (!onMoveEnd || event.button !== 0) return;
+    press.current = { pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    const current = press.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const dx = event.clientX - current.start.x;
+    const dy = event.clientY - current.start.y;
+    if (!current.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+    current.moved = true;
+    setOffset({ x: dx, y: dy });
+  }
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
+    const current = press.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    press.current = null;
+    if (current.moved && onMoveEnd) {
+      justMoved.current = true;
+      onMoveEnd({ x: event.clientX - current.start.x, y: event.clientY - current.start.y });
+    }
+    setOffset({ x: 0, y: 0 });
+  }
 
   return (
     <button
       type="button"
-      onClick={onSelect}
-      className="group absolute z-10 -translate-x-1/2 -translate-y-1/2"
-      style={{ left: position.x, top: position.y }}
-      aria-label={`${station.name}, ${meta.label}. Open station`}
+      onClick={() => {
+        // A drag ends with a click too; that one only moves the pin.
+        if (justMoved.current) {
+          justMoved.current = false;
+          return;
+        }
+        onSelect();
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => {
+        press.current = null;
+        setOffset({ x: 0, y: 0 });
+      }}
+      className={`group absolute -translate-x-1/2 -translate-y-1/2 ${offset.x || offset.y ? "z-30 cursor-grabbing" : "z-10"} ${onMoveEnd ? "touch-none" : ""}`}
+      style={{ left: position.x + offset.x, top: position.y + offset.y }}
+      aria-label={`${station.name}, ${meta.label}. Open station${onMoveEnd ? "; drag to move it on the map" : ""}`}
     >
       {/* Hover card */}
       <span
@@ -138,11 +195,16 @@ export default function StationsMap({
   stations,
   highlightedId,
   onSelect,
+  onMove,
 }: {
   stations: StationView[];
   highlightedId: number | null;
   onSelect: (bucketId: number) => void;
+  /** Given to people who may move stations: a pin dropped somewhere new saves its spot. */
+  onMove?: (bucketId: number, spot: { lat: number; lon: number }) => void;
 }) {
+  // Where a pin was just dropped, shown until the saved spot comes back from the API.
+  const [dropped, setDropped] = useState<Record<number, { lat: number; lon: number }>>({});
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(FALLBACK_SIZE);
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
@@ -267,7 +329,8 @@ export default function StationsMap({
           ))}
 
           {stations.map((station, index) => {
-            const point = project(station.lat, station.lon, zoom);
+            const spot = dropped[station.bucketId] ?? { lat: station.lat, lon: station.lon };
+            const point = project(spot.lat, spot.lon, zoom);
             const firstInArea =
               stations.findIndex((item) => item.location === station.location) === index;
             return (
@@ -279,6 +342,15 @@ export default function StationsMap({
                 highlighted={highlightedId === station.bucketId}
                 showLocation={firstInArea}
                 onSelect={() => onSelect(station.bucketId)}
+                onMoveEnd={
+                  onMove
+                    ? (moved) => {
+                        const next = unproject({ x: point.x + moved.x, y: point.y + moved.y }, zoom);
+                        setDropped((current) => ({ ...current, [station.bucketId]: next }));
+                        onMove(station.bucketId, next);
+                      }
+                    : undefined
+                }
               />
             );
           })}
