@@ -78,11 +78,9 @@ export interface CollectionEntry {
   collectedBy: string;
 }
 
-/** A collection to log (POST /collections): one or more buckets, from the Log Collection flow. */
+/** A collection to log (POST /collections): one or more buckets, into storage (Data > Storage). */
 export interface NewCollection {
   entries: CollectionEntry[];
-  /** "b3", or "" for none */
-  batchId: string;
   loggedBy: string;
   /** ISO date */
   date: string;
@@ -244,7 +242,6 @@ export default function StationStateProvider({ children }: { children: ReactNode
     async (collection: NewCollection) => {
       const saved = await call<{ id: string }>("POST", "/collections", {
         date: collection.date,
-        batchId: collection.batchId || undefined,
         loggedBy: collection.loggedBy,
         notes: collection.note || undefined,
         entries: collection.entries,

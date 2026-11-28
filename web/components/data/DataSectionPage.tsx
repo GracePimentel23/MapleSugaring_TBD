@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import Analysis from "@/components/data/Analysis";
-import Batches from "@/components/data/Batches";
+import Storage from "@/components/data/Storage";
 import Collections from "@/components/data/Collections";
 import Overview from "@/components/data/Overview";
 import { dataSections, type DataSectionId } from "@/components/data/sections";
@@ -20,7 +20,7 @@ export default function DataSectionPage({ section }: { section: DataSectionId })
       {/* On web the subsections live in the side nav; phones keep the tabs. */}
       <div className="no-scrollbar flex gap-6 overflow-x-auto border-b border-border px-4 pt-2 md:hidden">
         {dataSections
-          .filter((tab) => shows(`data.${tab.id}`))
+          .filter((tab) => shows(tab.gate))
           .map((tab) => {
             const active = section === tab.id;
             return (
@@ -45,7 +45,7 @@ export default function DataSectionPage({ section }: { section: DataSectionId })
             <Collections day={day} />
           </Suspense>
         ) : null}
-        {section === "batches" ? <Batches day={day} /> : null}
+        {section === "storage" ? <Storage day={day} /> : null}
         {section === "analysis" ? <Analysis day={day} /> : null}
       </div>
     </div>

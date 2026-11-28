@@ -112,4 +112,6 @@ export interface LiveData {
   notes: ApiNotes;
   /** A window of days around today (past two weeks and the week ahead), forecast or not */
   weather: WeatherDay[];
+  /** The front-end demo layer is on (lib/demo/scenario.ts) */
+  demo?: boolean;
 }

@@ -49,7 +49,7 @@ function gateFor(pathname: string, page: PageId | null): string | null {
   if (page === null) return null;
   if (page === "data") {
     const section = dataSections.find((item) => pathname.startsWith(item.href));
-    return section ? `data.${section.id}` : "nav.data";
+    return section ? section.gate : "nav.data";
   }
   return `nav.${page}`;
 }
@@ -228,7 +228,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                     // A thin stem from the Data icon; the open page hangs a leaf on it.
                     <div className="relative mt-1 mb-1 ml-[27px] flex flex-col border-l border-white/20 py-0.5">
                       {dataSections
-                        .filter((section) => shows(`data.${section.id}`))
+                        .filter((section) => shows(section.gate))
                         .map((section) => {
                           const sectionActive = pathname === section.href;
                           return (

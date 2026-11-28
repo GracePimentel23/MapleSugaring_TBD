@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Bar, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { useBatchState } from "@/components/data/BatchStateProvider";
+import { useStorage } from "@/components/data/StorageProvider";
 import { useLive } from "@/components/live/LiveProvider";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useSession } from "@/components/session/SessionProvider";
@@ -10,7 +11,7 @@ import { barCursor, tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle } f
 import { CalendarIcon, SnowflakeIcon, TrophyIcon } from "@/components/icons";
 import Select from "@/components/ui/Select";
 import { Card, ChartEmpty, PageHeader } from "@/components/ui/ui";
-import { sapSeasonOf, type LiveDay } from "@/lib/live/day";
+import type { LiveDay } from "@/lib/live/day";
 import { activityWhen, getRecentActivity } from "@/lib/selectors/activity";
 import { cycleDays } from "@/lib/selectors/analysis";
 import {
@@ -24,7 +25,7 @@ import {
   type FlowRating,
 } from "@/lib/selectors/season";
 import { shortDate, weekdayName } from "@/lib/time";
-import type { Batch, SeasonSummary } from "@/lib/types/schema";
+import type { SeasonSummary } from "@/lib/types/schema";
 
 const IDEAL_BRIX = { low: 66, high: 68, min: 60, max: 70 };
 
@@ -161,59 +162,21 @@ function BrixScale({ brix }: { brix: number }) {
   );
 }
 
-function batchLine(batch: Batch, weight: (lbs: number) => string): { status: string; color: string; detail: string } {
-  if (batch.status === "completed") {
-    return {
-      status: "Closed",
-      color: "var(--color-accent)",
-      detail: `${weight(batch.sapInLbs)} in · ${weight(batch.syrupOutLbs)} syrup`,
-    };
-  }
-  if (batch.status === "processing") {
-    return {
-      status: "Boiling",
-      color: "var(--color-accent-mid)",
-      detail: `${weight(batch.sapInLbs)} in · on the evaporator`,
-    };
-  }
-  if (batch.status === "waiting") {
-    return {
-      status: "Waiting",
-      color: "var(--color-status-due)",
-      detail: `${weight(batch.sapInLbs)} in · waiting to boil`,
-    };
-  }
-  return {
-    status: "Collecting",
-    color: "#4F8A43",
-    detail: `${weight(batch.sapInLbs)} in so far`,
-  };
-}
-
 export default function Overview({ day }: { day: LiveDay }) {
   const { dayIndex, weather, changes } = useLive();
   const { weight, temp, seasons: seasonRecords, syrupGoalLbs, motion } = useClubSettings();
   const { audit } = useSession();
-  const { viewBatch } = useBatchState();
+  const { stats } = useStorage();
   const seasons = day.seasons;
   const [selected, setSelected] = useState(seasons[0]!.season);
   const season: SeasonSummary = seasons.find((item) => item.season === selected) ?? seasons[0]!;
   const isCurrent = season.season === seasons[0]!.season;
 
-  // Live numbers come from batches, so edits and logged collections show up here.
-  const batches = day.batches
-    .filter((batch) => sapSeasonOf(batch.date) === sapSeasonOf(day.date))
-    .map(viewBatch)
-    .map((view) => view.batch);
-  const closed = batches.filter((batch) => batch.status === "completed" && batch.syrupOutLbs > 0);
-  const syrup = isCurrent ? closed.reduce((sum, batch) => sum + batch.syrupOutLbs, 0) : season.totalSyrupLbs;
-  const closedSap = closed.reduce((sum, batch) => sum + batch.sapInLbs, 0);
-  const ratio = isCurrent ? (syrup ? closedSap / syrup : 0) : season.sapToSyrupRatio;
-  const brix = isCurrent
-    ? closed.length
-      ? closed.reduce((sum, batch) => sum + batch.brix, 0) / closed.length
-      : 0
-    : season.avgBrix;
+  // This season's numbers come from storage and the evaporator (Data > Storage), so new
+  // collections and boils show up here; older seasons keep the worker's totals.
+  const syrup = isCurrent ? stats.syrupLbs : season.totalSyrupLbs;
+  const ratio = isCurrent ? (stats.ratio ?? 0) : season.sapToSyrupRatio;
+  const brix = isCurrent ? (stats.avgBrix ?? 0) : season.avgBrix;
 
   const cycles = cycleDays(season, isCurrent, weather);
   const flow = season.weeklyFlow;
@@ -249,7 +212,7 @@ export default function Overview({ day }: { day: LiveDay }) {
 
   const goalPercent = syrupGoalLbs ? (syrup / syrupGoalLbs) * 100 : 0;
   const sapNeeded = Math.round(syrupGoalLbs * (ratio || 40));
-  const activity = isCurrent ? getRecentActivity(day, audit, changes) : [];
+  const activity = isCurrent ? getRecentActivity(day, audit, changes, 4, stats.entries) : [];
 
   return (
     <div className="w-full px-4 pt-2 pb-10 md:px-6 lg:px-10">
@@ -349,7 +312,7 @@ export default function Overview({ day }: { day: LiveDay }) {
                 <p className="mt-1 text-sm text-[#8A5A1C]">
                   {ratio
                     ? `At your ${ratio.toFixed(1)} : 1 ratio, ${weight(syrupGoalLbs)} needs about ${weight(sapNeeded)} of sap.`
-                    : `No batch has finished yet. At a typical 40 : 1, ${weight(syrupGoalLbs)} needs about ${weight(sapNeeded)} of sap.`}{" "}
+                    : `No syrup made yet. At a typical 40 : 1, ${weight(syrupGoalLbs)} needs about ${weight(sapNeeded)} of sap.`}{" "}
                   You have {weight(day.meta.production.sapCollectedLbs, false)}.
                 </p>
               </div>
@@ -376,20 +339,20 @@ export default function Overview({ day }: { day: LiveDay }) {
           <div className="mt-1 font-sans text-2xl font-bold sm:text-3xl">{weight(syrup)}</div>
           <div className="mt-1 text-sm text-muted">
             {isCurrent
-              ? `${closed.length} of ${batches.length} batches boiled`
+              ? `${stats.boils} boil${stats.boils === 1 ? "" : "s"} so far`
               : `${season.totalBatches} batches boiled`}
           </div>
         </Card>
         <Card className="max-sm:col-span-2">
           <div className="text-sm text-muted">Syrup Brix</div>
           <div className="mt-1 font-sans text-3xl font-bold">{brix ? `${brix.toFixed(1)}°` : "—"}</div>
-          <div className="mt-1 text-sm text-muted">Average of closed batches</div>
+          <div className="mt-1 text-sm text-muted">Average of every boil</div>
           <BrixScale brix={brix} />
         </Card>
         <Card className="max-sm:col-span-2">
           <div className="text-sm text-muted">Sap to Syrup</div>
           <div className="mt-1 font-sans text-3xl font-bold">{ratio ? `${ratio.toFixed(1)} : 1` : "—"}</div>
-          <div className="mt-1 text-sm text-muted">Closed batches only. Lower is better.</div>
+          <div className="mt-1 text-sm text-muted">Sap boiled per pound of syrup. Lower is better.</div>
         </Card>
       </div>
 
@@ -456,27 +419,27 @@ export default function Overview({ day }: { day: LiveDay }) {
             )}
           </Panel>
           {isCurrent ? (
-            <Panel title="Batches" subtitle="Where each one is right now.">
-              {batches.length === 0 ? (
-                <p className="text-sm text-muted">No batches yet.</p>
-              ) : (
-                <ul className="divide-y divide-border border-t border-border">
-                  {[...batches].reverse().map((batch) => {
-                    const line = batchLine(batch, weight);
-                    return (
-                      <li key={batch.id} className="py-3">
-                        <p className="font-sans text-base">
-                          <span className="font-semibold">{batch.batchNumber}</span>{" "}
-                          <span className="ml-2 font-semibold" style={{ color: line.color }}>
-                            {line.status}
-                          </span>
-                        </p>
-                        <p className="text-sm text-muted">{line.detail}</p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+            <Panel title="Storage" subtitle="Where this season's sap is right now.">
+              <ul className="divide-y divide-border border-t border-border">
+                {[
+                  { label: "In storage", color: "#4F8A43", value: stats.inStorageLbs, detail: "Collected, waiting to boil" },
+                  { label: "In the evaporator", color: "#B5531C", value: stats.inEvaporatorLbs, detail: "Boiling now" },
+                  { label: "Syrup made", color: "#8A5A1C", value: stats.syrupLbs, detail: `From ${weight(stats.boiledSapLbs)} of sap` },
+                ].map((row) => (
+                  <li key={row.label} className="flex items-center justify-between gap-4 py-3">
+                    <span>
+                      <span className="block font-sans text-base font-semibold" style={{ color: row.color }}>
+                        {row.label}
+                      </span>
+                      <span className="block text-sm text-muted">{row.detail}</span>
+                    </span>
+                    <span className="font-sans text-lg font-semibold">{weight(row.value)}</span>
+                  </li>
+                ))}
+              </ul>
+              <Link href="/data/storage" className="mt-3 inline-block text-sm font-medium text-accent-mid hover:underline">
+                Open Storage
+              </Link>
             </Panel>
           ) : null}
         </div>

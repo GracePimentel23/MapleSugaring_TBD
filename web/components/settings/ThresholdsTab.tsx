@@ -161,8 +161,8 @@ export default function ThresholdsTab() {
       </ul>
       <CollectionPause canEdit={canEdit} />
       <p className="mt-5 text-sm text-muted">
-        The sensors measure weight only, so there are no sap temperature or sugar thresholds. Enter Brix by hand when a
-        batch finishes.
+        The sensors measure weight only, so there are no sap temperature or sugar thresholds. Enter Brix by hand when
+        syrup comes off the evaporator (Data, then Storage).
       </p>
       {editing ? <EditThresholdModal def={editing} onClose={() => setEditing(null)} /> : null}
     </Card>

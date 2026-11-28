@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EMPTYING_RING, OpenHint } from "@/components/dashboard/StationTile";
 import { DropIcon, InfoIcon, PlusIcon, SortIcon } from "@/components/icons";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useSession } from "@/components/session/SessionProvider";
@@ -58,7 +59,13 @@ function StationCard({
         "group scroll-mt-6 cursor-pointer rounded-2xl p-5 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-card-hover",
         inactive ? "bg-[#EFEFE9]" : "bg-white",
       )}
-      style={{ boxShadow: highlighted ? "0 0 0 3px rgba(223,168,0,0.55)" : undefined }}
+      style={{
+        boxShadow: highlighted
+          ? "0 0 0 3px rgba(223,168,0,0.55)"
+          : station.status === "emptying"
+            ? EMPTYING_RING
+            : undefined,
+      }}
     >
       <div className="flex items-start justify-between gap-2">
         <button
@@ -85,7 +92,10 @@ function StationCard({
         </div>
         {/* Sap age and battery are in the station pop-up; the card stays to the level. */}
         <ProgressBar percent={percent} color={meta.bar} height={8} filling />
-        <p className="mt-3 text-sm text-muted">Last reading {station.lastUpdated}</p>
+      </div>
+      <div className="mt-3 flex items-end justify-between gap-3">
+        <p className={cx("text-sm text-muted", inactive && "opacity-60")}>Last reading {station.lastUpdated}</p>
+        <OpenHint />
       </div>
     </article>
   );
@@ -99,6 +109,7 @@ function StatusLegend() {
     ["lowBattery", "Replace the sensor battery soon."],
     ["offline", "The sensor stopped reporting. Check the hardware."],
     ["maintenance", "Alerts are paused while someone services it."],
+    ["emptying", "In collection mode: someone is emptying it, so its weight alerts are paused. Blue ring."],
   ];
   return (
     <div className="absolute top-full right-0 z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl bg-white p-4 text-left shadow-xl">

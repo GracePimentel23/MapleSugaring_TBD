@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import AlertIcon from "@/components/alerts/AlertIcon";
+import { useLive } from "@/components/live/LiveProvider";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useSession } from "@/components/session/SessionProvider";
 import LogCollectionModal from "@/components/stations/LogCollectionModal";
@@ -10,6 +12,7 @@ import StatusBadge from "@/components/stations/StatusBadge";
 import { useStationCards, useStationState } from "@/components/stations/StationStateProvider";
 import { lineCursor, tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle } from "@/components/ui/chartTheme";
 import { Button, ChartEmpty, InfoBox, Modal, ProgressBar, Toggle } from "@/components/ui/ui";
+import { latestBucketAlert } from "@/lib/selectors/alerts";
 import { stationStatusLabel, stationStatusMeta } from "@/lib/selectors/stations";
 import type { StationView } from "@/lib/types/schema";
 
@@ -24,6 +27,7 @@ function StationDetail({
   onLog: () => void;
   onEdit: () => void;
 }) {
+  const { day } = useLive();
   const { can, shows } = useSession();
   const { weight, motion } = useClubSettings();
   const { toggleMaintenance, maintenance } = useStationState();
@@ -31,6 +35,7 @@ function StationDetail({
   const percent = Math.round(Math.min(station.fillPercent, 100));
   const entry = maintenance[station.bucketId];
   const showAlerts = station.alerts.length > 0 && shows("stations.alerts");
+  const latest = shows("stations.alerts") ? latestBucketAlert(day, station) : null;
 
   const chartData = station.trend.map((lbs, index) => ({ day: `Day ${index + 1}`, lbs }));
 
@@ -89,16 +94,39 @@ function StationDetail({
         />
       </div>
 
-      {showAlerts ? (
-        <div className="mb-5 space-y-2">
-          {station.alerts.map((alert) => (
-            <div
-              key={alert.key}
-              className="rounded-xl border border-attention-border bg-attention-bg px-4 py-2.5 text-sm font-semibold"
-            >
-              {alert.title}
+      {/* The most recent alert on this bucket: the one active now, or the last one it had. */}
+      {shows("stations.alerts") ? (
+        <div
+          className={
+            latest?.active
+              ? "mb-5 rounded-xl border border-attention-border bg-attention-bg px-4 py-3"
+              : "mb-5 rounded-xl bg-bg px-4 py-3"
+          }
+        >
+          <p className="mb-1.5 text-sm text-muted">{latest?.active ? "Active alert" : "Most recent alert"}</p>
+          {latest ? (
+            <div className="flex items-start gap-3">
+              <AlertIcon kind={latest.kind} size={20} />
+              <div className="min-w-0">
+                <p className="font-sans text-body font-semibold">
+                  {latest.label}
+                  {latest.when ? <span className="font-normal text-muted"> · {latest.when}</span> : null}
+                </p>
+                <p className="text-sm text-muted">{latest.message}</p>
+                {latest.resolvedLine ? <p className="mt-0.5 text-sm text-accent-mid">{latest.resolvedLine}</p> : null}
+                {station.alerts.length > 1 ? (
+                  <p className="mt-1 text-sm font-semibold">
+                    {station.alerts
+                      .slice(1)
+                      .map((alert) => alert.title)
+                      .join(" · ")}
+                  </p>
+                ) : null}
+              </div>
             </div>
-          ))}
+          ) : (
+            <p className="text-body">No alerts in the last week.</p>
+          )}
         </div>
       ) : null}
 

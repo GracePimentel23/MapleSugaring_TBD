@@ -72,3 +72,67 @@ export function getResolvedHistory(
       };
     });
 }
+
+/** Clearer words than the history tables' "Due" for the two kinds that share it. */
+const LIVE_LABELS: Partial<Record<ClubAlert["kind"], string>> = {
+  due: "Nearly full",
+  sapAge: "Sap waiting too long",
+};
+
+/** A bucket's most recent alert, for its pop-up and map pin. */
+export interface LatestAlert {
+  kind: ClubAlert["kind"];
+  /** "Knocked over" */
+  label: string;
+  /** What happened, in the worker's or the app's words */
+  message: string;
+  /** "11/14, 3:00 PM" when raised, or "" for one the app judged just now */
+  when: string;
+  active: boolean;
+  /** "Resolved 11/14, 4:10 PM by Alex Rivera", or "" */
+  resolvedLine: string;
+}
+
+/**
+ * The newest alert on a bucket: one active right now if it has any (the app's own judgment, then
+ * the worker's), otherwise the latest the worker raised in the last week, resolved or not.
+ */
+export function latestBucketAlert(
+  day: LiveDay,
+  bucket: { bucketId: number; nodeId: number; alerts: ClubAlert[] },
+): LatestAlert | null {
+  const rows = day.alerts
+    .filter(
+      (alert) => alert.bucket_id === bucket.bucketId || (alert.node_id !== null && alert.node_id === bucket.nodeId),
+    )
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // The most urgent one: critical first, then ones the worker raised (an event, like a spill).
+  const live = [...bucket.alerts].sort(
+    (a, b) =>
+      Number(b.severity === "critical") - Number(a.severity === "critical") || Number(!!b.alertId) - Number(!!a.alertId),
+  )[0];
+  if (live) {
+    const row = live.alertId ? rows.find((alert) => alert.id === live.alertId) : undefined;
+    return {
+      kind: live.kind,
+      label: LIVE_LABELS[live.kind] ?? live.label,
+      message: live.title,
+      when: row ? alertStamp(row.created_at) : "",
+      active: true,
+      resolvedLine: "",
+    };
+  }
+  const row = rows[0];
+  if (!row) return null;
+  const meta = alertTypeMeta[row.alert_type] ?? { kind: "sensor" as const, label: row.alert_type };
+  return {
+    kind: meta.kind,
+    label: meta.label,
+    message: row.message,
+    when: alertStamp(row.created_at),
+    active: !row.is_resolved,
+    resolvedLine: row.is_resolved
+      ? `Resolved${row.resolved_at ? ` ${alertStamp(row.resolved_at)}` : ""} by ${row.resolved_by ?? "itself"}`
+      : "",
+  };
+}

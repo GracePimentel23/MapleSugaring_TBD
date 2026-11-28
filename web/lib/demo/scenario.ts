@@ -200,5 +200,6 @@ export function withDemoData(data: LiveData, choice: DemoChoice): LiveData {
     stations,
     alerts: data.source === "live" ? [...data.alerts, ...demoAlerts(data.stations)] : data.alerts,
     weather: demoWeather(data.weather, data.today, choice),
+    demo: true,
   };
 }

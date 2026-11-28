@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import AlertIcon, { alertDetail, alertHeadline, urgencyOf } from "@/components/alerts/AlertIcon";
 import ResolveAlertModal from "@/components/alerts/ResolveAlertModal";
-import { useBatchState } from "@/components/data/BatchStateProvider";
-import { useLive } from "@/components/live/LiveProvider";
+import { useStorage } from "@/components/data/StorageProvider";
 import { ChevronRightIcon, DropIcon } from "@/components/icons";
+import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useSession } from "@/components/session/SessionProvider";
 import { useEmptyingNow, type EmptyingNow } from "@/components/stations/EmptyingBanner";
 import { useAlerts, useStationCards, useStationState } from "@/components/stations/StationStateProvider";
@@ -18,15 +18,16 @@ const MAX_STEPS = 5;
 /** The icon column: 36px, so every row's text lines up whatever sits there. */
 const ICON = 36;
 
-/** Boiling reminders: batches are not alerts, so these link to the Batches page instead. */
-function batchSteps(batches: { batchNumber: string; status: string }[]) {
-  return batches.flatMap((batch) =>
-    batch.status === "processing"
-      ? [{ key: `boil-${batch.batchNumber}`, title: "Boiling", detail: `Check ${batch.batchNumber} on the evaporator` }]
-      : batch.status === "waiting"
-        ? [{ key: `wait-${batch.batchNumber}`, title: "Ready to Boil", detail: `${batch.batchNumber} is waiting in storage` }]
-        : [],
-  );
+/** Boiling reminders: storage and the evaporator are not alerts, so these link to Data > Storage. */
+function storageSteps(inStorage: number, inEvaporator: number, weight: (lbs: number) => string) {
+  return [
+    ...(inEvaporator > 0
+      ? [{ key: "boiling", title: "Boiling", detail: `${weight(inEvaporator)} of sap on the evaporator` }]
+      : []),
+    ...(inStorage > 0
+      ? [{ key: "storage", title: "Ready to Boil", detail: `${weight(inStorage)} of sap waiting in storage` }]
+      : []),
+  ];
 }
 
 /** Headline in bold, one grey line under it. */
@@ -82,16 +83,16 @@ const rowClass =
  * own icon colored by urgency, opening the resolve pop-up; then boiling reminders.
  */
 export default function NextSteps() {
-  const { day } = useLive();
   const { can } = useSession();
-  const { viewBatch } = useBatchState();
+  const { weight } = useClubSettings();
+  const { stats } = useStorage();
   const { active } = useAlerts();
   const stations = useStationCards();
   const { cancelEmptying } = useStationState();
   const emptying = useEmptyingNow();
   // Kept as the alert itself: Start Collection pauses its bucket, which takes it out of the live list.
   const [opened, setOpened] = useState<ClubAlert | null>(null);
-  const batches = batchSteps(day.batches.map(viewBatch).map((view) => view.batch));
+  const boiling = storageSteps(stats.inStorageLbs, stats.inEvaporatorLbs, weight);
   const canResolve = can("alerts:resolve");
   const stationOf = (alert: ClubAlert) => stations.find((station) => station.bucketId === alert.bucketId);
 
@@ -149,10 +150,10 @@ export default function NextSteps() {
         </button>
       ),
     })),
-    ...batches.map((step) => ({
+    ...boiling.map((step) => ({
       key: step.key,
       node: (
-        <Link href="/data/batches" className={rowClass}>
+        <Link href="/data/storage" className={rowClass}>
           <span
             className="flex shrink-0 items-center justify-center rounded-full bg-accent-light text-accent"
             style={{ width: ICON, height: ICON }}

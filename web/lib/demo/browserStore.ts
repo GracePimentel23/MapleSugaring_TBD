@@ -25,8 +25,11 @@ import { useCallback, useEffect, useState } from "react";
  *                Batches and Recent Activity. The worker keeps the day of a collection, not the time.
  *                To remove: a created_at on collections and batches in the worker's API, or the audit
  *                log for everyone who can see the records.
+ *   evaporator   Sap put into the evaporator and syrup taken out (Data > Storage). Storage is every
+ *                collection minus the sap put in; the worker's old batches are read in as history.
+ *                To remove: a worker table for evaporator runs (sap in, syrup out, Brix) and its API.
  */
-export type BrowserStore = "resolutions" | "snoozes" | "alertNotes" | "emptying" | "changes";
+export type BrowserStore = "resolutions" | "snoozes" | "alertNotes" | "emptying" | "changes" | "evaporator";
 
 /** A list kept in this browser under `tbd.<store>`; empty on the server and until it has loaded. */
 export function useBrowserList<T>(store: BrowserStore): [T[], (update: (current: T[]) => T[]) => void] {

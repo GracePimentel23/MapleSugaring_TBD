@@ -76,7 +76,7 @@ export default function LoginPage() {
         </p>
         <h1 className="relative mt-2 font-sans text-4xl font-bold md:text-5xl">Maple Sugaring</h1>
         <p className="relative mt-3 max-w-sm text-base text-white/85 md:text-lg">
-          Live sap levels, alerts and boiling batches for every bucket in the grove.
+          Live sap levels, alerts, storage and syrup for every bucket in the grove.
         </p>
       </section>
 

@@ -10,9 +10,8 @@ import { useStationCards } from "@/components/stations/StationStateProvider";
 import PersonPicker from "@/components/ui/PersonPicker";
 import Select from "@/components/ui/Select";
 import { Button, ConfirmModal, EmptyState, Field, inputClass, Modal, NumberBox, PageHeader } from "@/components/ui/ui";
-import { useBatchState } from "@/components/data/BatchStateProvider";
-import { batchStatusLabel, NEW_BATCH, newBatchOption } from "@/lib/batchStatus";
 import type { LiveDay } from "@/lib/live/day";
+import { daysBetween } from "@/lib/time";
 import type { Collection, CollectionEntry } from "@/lib/types/schema";
 
 function formatDate(iso: string): string {
@@ -135,23 +134,11 @@ function entryList(collection: Collection) {
   return collection.entries.map((item) => ({ bucketId: item.bucketId, lbs: item.lbs, collectedBy: item.collectedBy }));
 }
 
-function EditCollectionSheet({
-  collection,
-  day,
-  onClose,
-}: {
-  collection: Collection;
-  day: LiveDay;
-  onClose: () => void;
-}) {
+function EditCollectionSheet({ collection, onClose }: { collection: Collection; onClose: () => void }) {
   const { send } = useLive();
-  const { user, can } = useSession();
-  const { startBatch } = useBatchState();
+  const { user } = useSession();
   const stations = useStationCards();
   const collectors = useCollectors();
-  const [batchId, setBatchId] = useState(
-    day.batches.find((batch) => batch.batchNumber === collection.batchName)?.id ?? "",
-  );
   const [loggedBy, setLoggedBy] = useState(collection.loggedBy);
   const [notes, setNotes] = useState(collection.notes ?? "");
   const [saving, setSaving] = useState(false);
@@ -171,17 +158,8 @@ function EditCollectionSheet({
 
   async function save() {
     setSaving(true);
-    // "+ Start a new batch": created on save, so closing the sheet leaves no empty batch behind.
-    let batch: string | null = batchId || null;
-    if (batchId === NEW_BATCH) {
-      batch = await startBatch();
-      if (!batch) {
-        setSaving(false);
-        return;
-      }
-    }
+    // Every collection goes into storage, so there is no batch to pick.
     const ok = await send("PATCH", `/collections/${collection.id}`, {
-      batchId: batch,
       loggedBy,
       notes,
       by: user.name,
@@ -274,30 +252,6 @@ function EditCollectionSheet({
           </div>
         </div>
 
-        <Field label="Batch">
-          <Select
-            label="Batch"
-            value={batchId}
-            onChange={setBatchId}
-            options={[
-              { value: "", label: "Not in a batch" },
-              // Open batches only (plus the one it is in now): sap cannot go into a finished batch.
-              ...day.batches
-                .filter(
-                  (batch) =>
-                    batch.status === "active" ||
-                    batch.status === "waiting" ||
-                    batch.batchNumber === collection.batchName,
-                )
-                .map((batch) => ({
-                  value: batch.id,
-                  label: batch.batchNumber,
-                  detail: batchStatusLabel[batch.status],
-                })),
-              ...(can("batches:manage") ? [newBatchOption] : []),
-            ]}
-          />
-        </Field>
 
         <Field label="Logged by">
           <PersonPicker
@@ -416,18 +370,16 @@ export default function Collections({ day }: { day: LiveDay }) {
         }
       : null;
 
-  // Collecting first (still filling a batch, or not in one yet), then waiting, boiling and completed.
-  const stageOf = (collection: Collection) =>
-    day.batches.find((batch) => batch.batchNumber === collection.batchName)?.status ?? "active";
+  // Every collection goes into storage (Data > Storage), so they are grouped by when, newest first.
+  const ageOf = (collection: Collection) => daysBetween(collection.date, day.date);
   const collectionGroups = [
-    { id: "collecting", title: "Collecting", statuses: ["active"] },
-    { id: "waiting", title: "Waiting to Boil", statuses: ["waiting"] },
-    { id: "boiling", title: "Boiling", statuses: ["processing"] },
-    { id: "completed", title: "Completed", statuses: ["completed"] },
+    { id: "today", title: "Today", test: (age: number) => age <= 0 },
+    { id: "week", title: "This Week", test: (age: number) => age > 0 && age < 7 },
+    { id: "earlier", title: "Earlier", test: (age: number) => age >= 7 },
   ]
     .map((group) => ({
       ...group,
-      items: day.collections.filter((collection) => group.statuses.includes(stageOf(collection))),
+      items: day.collections.filter((collection) => group.test(ageOf(collection))),
     }))
     .filter((group) => group.items.length > 0);
   // What you may do comes from lib/rbac.config.ts.
@@ -497,7 +449,7 @@ export default function Collections({ day }: { day: LiveDay }) {
                             </div>
                             <div className="text-sm text-muted">
                               {collection.entries.length} bucket
-                              {collection.entries.length === 1 ? "" : "s"} · {collection.batchName}
+                              {collection.entries.length === 1 ? "" : "s"} · into storage
                             </div>
                           </div>
                         </button>
@@ -597,7 +549,7 @@ export default function Collections({ day }: { day: LiveDay }) {
         />
       ) : null}
       {editCollection ? (
-        <EditCollectionSheet collection={editCollection} day={day} onClose={() => setEditCollectionId(null)} />
+        <EditCollectionSheet collection={editCollection} onClose={() => setEditCollectionId(null)} />
       ) : null}
       {editRowCollection && editRowEntry ? (
         <BucketEntryPopup
