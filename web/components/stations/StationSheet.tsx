@@ -114,10 +114,11 @@ function StationDetail({
                 </p>
                 <p className="text-sm text-muted">{latest.message}</p>
                 {latest.resolvedLine ? <p className="mt-0.5 text-sm text-accent-mid">{latest.resolvedLine}</p> : null}
-                {station.alerts.length > 1 ? (
-                  <p className="mt-1 text-sm font-semibold">
+                {station.alerts.some((alert) => alert.key !== latest.key) ? (
+                  <p className="mt-1.5 text-sm">
+                    <span className="font-semibold">Also: </span>
                     {station.alerts
-                      .slice(1)
+                      .filter((alert) => alert.key !== latest.key)
                       .map((alert) => alert.title)
                       .join(" · ")}
                   </p>

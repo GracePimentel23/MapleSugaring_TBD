@@ -93,7 +93,7 @@ function StationCard({
         {/* Sap age and battery are in the station pop-up; the card stays to the level. */}
         <ProgressBar percent={percent} color={meta.bar} height={8} filling />
       </div>
-      <div className="mt-3 flex items-end justify-between gap-3">
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
         <p className={cx("text-sm text-muted", inactive && "opacity-60")}>Last reading {station.lastUpdated}</p>
         <OpenHint />
       </div>

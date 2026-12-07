@@ -81,6 +81,8 @@ const LIVE_LABELS: Partial<Record<ClubAlert["kind"], string>> = {
 
 /** A bucket's most recent alert, for its pop-up and map pin. */
 export interface LatestAlert {
+  /** The live alert's key, so a list of the others can leave this one out */
+  key: string;
   kind: ClubAlert["kind"];
   /** "Knocked over" */
   label: string;
@@ -114,6 +116,7 @@ export function latestBucketAlert(
   if (live) {
     const row = live.alertId ? rows.find((alert) => alert.id === live.alertId) : undefined;
     return {
+      key: live.key,
       kind: live.kind,
       label: LIVE_LABELS[live.kind] ?? live.label,
       message: live.title,
@@ -126,6 +129,7 @@ export function latestBucketAlert(
   if (!row) return null;
   const meta = alertTypeMeta[row.alert_type] ?? { kind: "sensor" as const, label: row.alert_type };
   return {
+    key: `api-${row.id}`,
     kind: meta.kind,
     label: meta.label,
     message: row.message,

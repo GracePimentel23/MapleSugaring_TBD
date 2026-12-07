@@ -13,7 +13,7 @@ import type { StationView } from "@/lib/types/schema";
  */
 export function OpenHint({ label = "Details" }: { label?: string }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent-light px-2.5 py-1 font-sans text-sm font-semibold text-accent-mid transition-colors group-hover:bg-accent group-hover:text-white">
+    <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent-light px-2.5 py-1 font-sans text-sm font-semibold text-accent-mid transition-colors group-hover:bg-accent group-hover:text-white">
       {label}
       <ChevronRightIcon size={15} className="transition-transform group-hover:translate-x-0.5" />
     </span>
@@ -59,7 +59,8 @@ export default function StationTile({
       <div className={cx(inactive && "opacity-60")}>
         <ProgressBar percent={percent} color={meta.bar} height={10} filling />
       </div>
-      <div className="mt-3 flex items-end justify-between gap-3">
+      {/* The pill drops under the text when the card is narrow, instead of squeezing it. */}
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
         <p className="text-sm text-muted">
           {percent}% full · Last reading {station.lastUpdated}
         </p>
