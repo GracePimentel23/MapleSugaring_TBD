@@ -1,28 +1,22 @@
 "use client";
 
-import { useBatchState } from "@/components/data/BatchStateProvider";
+import { useStorage } from "@/components/data/StorageProvider";
 import { useLive } from "@/components/live/LiveProvider";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { DropArt, LeafArt, WeatherArt, weatherKind } from "@/components/dashboard/CardArt";
-import { sapSeasonOf } from "@/lib/live/day";
 import { sapStory } from "@/lib/selectors/season";
 import { weekdayName } from "@/lib/time";
 
 export default function SummaryCards() {
   const { day, dayIndex, weather } = useLive();
   const { weight, temp, syrupGoalLbs } = useClubSettings();
-  const { viewBatch } = useBatchState();
+  const { stats } = useStorage();
 
   const today = day.dailyTotals[day.dailyTotals.length - 1];
 
-  // This season's batches only.
-  const season = sapSeasonOf(day.date);
-  const batches = day.batches
-    .filter((batch) => sapSeasonOf(batch.date) === season)
-    .map(viewBatch)
-    .map((view) => view.batch);
-  const closed = batches.filter((batch) => batch.status === "completed");
-  const syrup = closed.reduce((sum, batch) => sum + batch.syrupOutLbs, 0);
+  // This season's syrup, from the evaporator records (Data > Storage).
+  const syrup = stats.syrupLbs;
+  const boils = `${stats.boils} boil${stats.boils === 1 ? "" : "s"}`;
 
   const forecast = weather.slice(dayIndex + 1, dayIndex + 4).filter((item) => item.available);
   // Darker than the card art, so labels and notes stay readable wherever the art sits behind them.
@@ -57,8 +51,8 @@ export default function SummaryCards() {
             {/* One line, like the sap card; the season's numbers live on Data > Overview. */}
             <p className="mt-2.5 max-w-xs pr-24 text-body font-medium sm:pr-0" style={{ color: syrupTone }}>
               {syrupGoalLbs
-                ? `${Math.round((syrup / syrupGoalLbs) * 100)}% of the ${weight(syrupGoalLbs)} goal · ${closed.length} of ${batches.length} batches boiled`
-                : `${closed.length} of ${batches.length} batches boiled`}
+                ? `${Math.round((syrup / syrupGoalLbs) * 100)}% of the ${weight(syrupGoalLbs)} goal · ${boils}`
+                : `${boils} · ${weight(stats.inStorageLbs)} in storage`}
             </p>
           </div>
         </section>

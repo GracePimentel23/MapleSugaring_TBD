@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { DM_Sans, Inter } from "next/font/google";
-import BatchStateProvider from "@/components/data/BatchStateProvider";
+import StorageProvider from "@/components/data/StorageProvider";
 import AppShell from "@/components/layout/AppShell";
 import LiveProvider from "@/components/live/LiveProvider";
 import ClubSettingsProvider from "@/components/session/ClubSettingsProvider";
@@ -45,9 +45,9 @@ export default async function RootLayout({
           <SessionProvider access={access}>
             <ClubSettingsProvider>
               <StationStateProvider>
-                <BatchStateProvider>
+                <StorageProvider>
                   <AppShell>{children}</AppShell>
-                </BatchStateProvider>
+                </StorageProvider>
               </StationStateProvider>
             </ClubSettingsProvider>
           </SessionProvider>

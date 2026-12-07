@@ -23,8 +23,19 @@ const timeOf = (iso: string) =>
 /** Things in the audit log already told by their own line below. */
 const COVERED = new Set(["Logged collection", "Started batch"]);
 
+/** An evaporator record, as far as Recent Activity needs one (see lib/selectors/storage.ts). */
+interface BoilRecord {
+  id: string;
+  kind: "sapIn" | "syrupOut";
+  date: string;
+  at: number;
+  lbs: number;
+  by: string;
+  fromWorker?: boolean;
+}
+
 /**
- * The latest happenings at the sugarbush: collections, batches, alerts clearing, and changes made
+ * The latest happenings at the sugarbush: collections, the evaporator, alerts clearing, and changes made
  * in the app (from the audit log, for roles that can read it).
  */
 export function getRecentActivity(
@@ -32,6 +43,7 @@ export function getRecentActivity(
   audit: AuditEntry[],
   changes: ChangeStamp[] = [],
   limit = 4,
+  evaporator: BoilRecord[] = [],
 ): ActivityItem[] {
   const items: ActivityItem[] = [];
   // The worker keeps the day of a collection or batch; this browser knows the time of those it added.
@@ -50,17 +62,14 @@ export function getRecentActivity(
     });
   }
 
-  for (const batch of day.batches.slice(0, 20)) {
-    const text =
-      batch.status === "processing"
-        ? `${batch.batchNumber} is boiling`
-        : batch.status === "completed"
-          ? `${batch.batchNumber} closed · ${batch.syrupOutLbs} lbs syrup`
-          : `${batch.batchNumber} opened`;
+  for (const entry of evaporator.slice(0, 20)) {
     items.push({
-      key: `batch-${batch.id}`,
-      text,
-      ...timed(batch.date, batch.status === "active" ? addedAt(`batches/${batch.id}`) : undefined),
+      key: `evaporator-${entry.id}`,
+      text:
+        entry.kind === "sapIn"
+          ? `${entry.by} put ${entry.lbs} lbs of sap in the evaporator`
+          : `${entry.by} took ${entry.lbs} lbs of syrup off the evaporator`,
+      ...timed(entry.date, entry.fromWorker ? undefined : new Date(entry.at).toISOString()),
     });
   }
 

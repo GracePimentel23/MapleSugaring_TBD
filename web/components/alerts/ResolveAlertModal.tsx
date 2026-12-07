@@ -13,7 +13,6 @@ import { useStationCards, useStationState } from "@/components/stations/StationS
 import Select from "@/components/ui/Select";
 import { lineCursor, tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle } from "@/components/ui/chartTheme";
 import { Button, ChartEmpty, Checkbox, cx, InfoBox, Modal, NumberBox, Steps } from "@/components/ui/ui";
-import { collectionIsOpen } from "@/lib/batchStatus";
 import { monthDay } from "@/lib/time";
 import { LITERS_TO_LBS } from "@/lib/units";
 import type { ClubAlert, StationView } from "@/lib/types/schema";
@@ -190,10 +189,8 @@ export default function ResolveAlertModal({ alert, onClose }: { alert: ClubAlert
   // "new", or "existing" with the collection picked from the dropdown
   const [into, setInto] = useState<"new" | "existing">("new");
   const [existingId, setExistingId] = useState("");
-  // Only collections still taking sap; most recent first.
-  const openCollections = day.collections.filter((collection) =>
-    collectionIsOpen(day.batches, collection.batchName),
-  );
+  // A collection is one trip around the buckets, so only today's can take more; most recent first.
+  const openCollections = day.collections.filter((collection) => collection.date === day.date);
   // Adding a bucket to a logged collection is an edit, which the worker allows Managers and up.
   const canAddToExisting = can("collections:edit");
   const [snoozeHours, setSnoozeHours] = useState(1);
@@ -224,7 +221,6 @@ export default function ResolveAlertModal({ alert, onClose }: { alert: ClubAlert
       setSaving(true);
       const ok = await logCollection({
         entries: [{ bucketId: station.bucketId, lbs: Math.round(amount * 10) / 10, collectedBy: user.name }],
-        batchId: "",
         loggedBy: user.name,
         date: day.date,
         note: "",
@@ -309,7 +305,7 @@ export default function ResolveAlertModal({ alert, onClose }: { alert: ClubAlert
                 !canAddToExisting
                   ? "Managers only for now: adding to a logged collection is an edit."
                   : openCollections.length === 0
-                    ? "No collection is open right now."
+                    ? "No collection logged today yet."
                     : undefined
               }
               disabled={!canAddToExisting || openCollections.length === 0}

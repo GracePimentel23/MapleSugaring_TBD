@@ -75,6 +75,8 @@ interface LiveValue {
   weather: WeatherDay[];
   notes: ApiNotes;
   source: DataSource;
+  /** The front-end demo layer is on (lib/demo/scenario.ts) */
+  demo: boolean;
   /** Re-read everything from the server */
   refresh: () => void;
   /**
@@ -173,13 +175,14 @@ export default function LiveProvider({ data, children }: { data: LiveData; child
       weather: data.weather,
       notes: data.notes,
       source: data.source,
+      demo: data.demo ?? false,
       refresh,
       send,
       call,
       changes,
       addedAt,
     }),
-    [day, data.weather, data.notes, data.source, refresh, send, call, changes, addedAt],
+    [day, data.weather, data.notes, data.source, data.demo, refresh, send, call, changes, addedAt],
   );
 
   return (

@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useBatchState } from "@/components/data/BatchStateProvider";
+import { useStorage } from "@/components/data/StorageProvider";
 import { useLive } from "@/components/live/LiveProvider";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useSession } from "@/components/session/SessionProvider";
@@ -129,7 +129,7 @@ export default function Analysis({ day }: { day: LiveDay }) {
   const TREE_COUNT = treeCount(day);
   const { weight, temp, thresholds, seasons: seasonRecords, motion } = useClubSettings();
   const { can } = useSession();
-  const { viewBatch } = useBatchState();
+  const { stats } = useStorage();
   const [primaryName, setPrimaryName] = useState(seasons[0]!.season);
   const [compareName, setCompareName] = useState(seasons[1]!.season);
 
@@ -145,22 +145,15 @@ export default function Analysis({ day }: { day: LiveDay }) {
   const pStats = seasonStats(primary, isCurrent, weather);
   const cStats = seasonStats(compare, compare.season === current.season, weather);
 
-  const batches = day.batches
-    .filter((batch) => sapSeasonOf(batch.date) === sapSeasonOf(day.date))
-    .map(viewBatch)
-    .map((view) => view.batch);
-  const boiled = batches.filter((batch) => batch.status === "completed" || batch.status === "processing");
-  const closed = batches.filter((batch) => batch.status === "completed" && batch.syrupOutLbs > 0);
-  const closedSyrup = closed.reduce((sum, batch) => sum + batch.syrupOutLbs, 0);
-  // Ratio from closed batches only: a batch still boiling has sap in but no syrup yet.
+  // This season's boils come from the evaporator records (Data > Storage). The ratio counts finished
+  // boils only: sap still on the evaporator has no syrup yet.
+  const boils = stats.entries.filter((entry) => entry.kind === "syrupOut");
   const ratioFor = (season: SeasonSummary) =>
-    season.season === current.season
-      ? closedSyrup
-        ? closed.reduce((sum, batch) => sum + batch.sapInLbs, 0) / closedSyrup
-        : 0
-      : season.sapToSyrupRatio;
+    season.season === current.season ? (stats.ratio ?? 0) : season.sapToSyrupRatio;
   const boilSessions = (season: SeasonSummary) =>
-    season.season === current.season ? boiled.length : season.totalBatches;
+    season.season === current.season ? stats.boils : season.totalBatches;
+  const syrupFor = (season: SeasonSummary) =>
+    season.season === current.season ? stats.syrupLbs : season.totalSyrupLbs;
 
   const seasonDays = (season: SeasonSummary) => {
     const record = seasonRecords.find((item) => item.name === season.season);
@@ -188,7 +181,6 @@ export default function Analysis({ day }: { day: LiveDay }) {
   const overdue = isCurrent ? overduePickups(day, weather, thresholds) : [];
   const canExport = can("data:export");
 
-  const openBatches = batches.filter((batch) => batch.status !== "completed");
   const weakest = yields[yields.length - 1];
   const notes = [
     {
@@ -200,13 +192,11 @@ export default function Analysis({ day }: { day: LiveDay }) {
           ? `As many freeze-thaw cycle days as in ${cy} (${pStats.cycleDays}).`
           : `${pStats.cycleDays < cStats.cycleDays ? "Fewer" : "More"} freeze-thaw cycle days recorded than in ${cy} (${pStats.cycleDays} vs ${cStats.cycleDays}).`,
     },
-    ...(isCurrent && openBatches.length
+    ...(isCurrent && stats.inEvaporatorLbs > 0
       ? [
           {
-            note: "Ratio uses closed batches only",
-            detail: `${openBatches.map((batch) => batch.batchNumber).join(" and ")} ${
-              openBatches.length === 1 ? "has" : "have"
-            } no syrup yet, so ${openBatches.length === 1 ? "it is" : "they are"} excluded. Update them when boiling finishes.`,
+            note: "Ratio counts finished boils only",
+            detail: `${weight(stats.inEvaporatorLbs)} of sap is still on the evaporator with no syrup yet, so it is left out. Log the syrup on Data > Storage when the boil finishes.`,
           },
         ]
       : []),
@@ -280,8 +270,8 @@ export default function Analysis({ day }: { day: LiveDay }) {
         />
         <StatCard
           label="Syrup"
-          value={weight(primary.totalSyrupLbs)}
-          note={versus(primary.totalSyrupLbs, compare.totalSyrupLbs, cy, (diff) => weight(diff))}
+          value={weight(syrupFor(primary))}
+          note={versus(syrupFor(primary), syrupFor(compare), cy, (diff) => weight(diff))}
         />
         <StatCard
           label="Avg Brix"
@@ -289,13 +279,13 @@ export default function Analysis({ day }: { day: LiveDay }) {
           note={
             primary.avgBrix
               ? versus(primary.avgBrix, compare.avgBrix, cy, (diff) => `${diff.toFixed(1)}°`)
-              : "no batch finished yet"
+              : "no syrup made yet"
           }
         />
         <StatCard
           label="Sap to syrup"
           value={ratioFor(primary) ? `${ratioFor(primary).toFixed(1)} : 1` : "—"}
-          note="closed batches only"
+          note="finished boils only"
         />
         <StatCard label="Season length" value={`${pStats.days} days`} note={`${cy} ran ${seasonDays(compare)}`} />
         <StatCard
@@ -478,13 +468,12 @@ export default function Analysis({ day }: { day: LiveDay }) {
                 />
               </div>
             </Panel>
-            {/* Season Notes follows the batch table directly, so no gap opens under it. */}
+            {/* Season Notes follows the boil table directly, so no gap opens under it. */}
             <div className="flex min-w-0 flex-col gap-5">
-              <Panel title="Batches: Sap in and Syrup Out" subtitle="Only boiled batches count toward the ratio.">
+              <Panel title="Boils: Sap In and Syrup Out" subtitle="Each time syrup came off the evaporator.">
                 <DataTable
-                  empty="No batches yet this season."
+                  empty="No syrup made yet this season."
                   columns={[
-                    { key: "batch", label: "Batch" },
                     { key: "date", label: "Date" },
                     { key: "sapIn", label: "Sap in" },
                     { key: "syrup", label: "Syrup out" },
@@ -492,20 +481,17 @@ export default function Analysis({ day }: { day: LiveDay }) {
                     { key: "ratio", label: "Ratio" },
                     { key: "water", label: "Water removed" },
                   ]}
-                  rows={batches.map((batch) => {
-                    const done = batch.status === "completed" && batch.syrupOutLbs > 0;
+                  rows={boils.map((boil) => {
+                    const sap = boil.sapUsedLbs ?? 0;
                     return {
-                      key: batch.id,
+                      key: boil.id,
                       cells: {
-                        batch: batch.batchNumber.replace("Batch ", ""),
-                        date: monthDay(batch.date),
-                        sapIn: weight(batch.sapInLbs),
-                        syrup: done ? weight(batch.syrupOutLbs) : "—",
-                        brix: done ? `${batch.brix}°` : "—",
-                        ratio: done ? `${(batch.sapInLbs / batch.syrupOutLbs).toFixed(1)} : 1` : "—",
-                        water: done
-                          ? `${Math.round(((batch.sapInLbs - batch.syrupOutLbs) / batch.sapInLbs) * 100)}%`
-                          : "—",
+                        date: monthDay(boil.date),
+                        sapIn: sap ? weight(sap) : "—",
+                        syrup: weight(boil.lbs),
+                        brix: boil.brix ? `${boil.brix}°` : "—",
+                        ratio: sap ? `${(sap / boil.lbs).toFixed(1)} : 1` : "—",
+                        water: sap ? `${Math.round(((sap - boil.lbs) / sap) * 100)}%` : "—",
                       },
                     };
                   })}
@@ -543,7 +529,7 @@ export default function Analysis({ day }: { day: LiveDay }) {
         ) : (
           <>
             <Card className="text-sm text-muted xl:col-span-2">
-              Per-bucket yield, batch and pickup detail is kept for the current season only. Pick Season {year(current)}{" "}
+              Per-bucket yield, boil and pickup detail is kept for the current season only. Pick Season {year(current)}{" "}
               to see it.
             </Card>
             <Panel

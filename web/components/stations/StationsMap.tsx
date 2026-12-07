@@ -9,6 +9,9 @@ import {
 } from "react";
 import { GROVE_CENTER } from "@/lib/live/place";
 import { LockIcon, NorthIcon } from "@/components/icons";
+import { useLive } from "@/components/live/LiveProvider";
+import { cx } from "@/components/ui/ui";
+import { latestBucketAlert, type LatestAlert } from "@/lib/selectors/alerts";
 import { stationStatusMeta } from "@/lib/selectors/stations";
 import type { StationView } from "@/lib/types/schema";
 import { formatLbsNumber } from "@/lib/units";
@@ -60,11 +63,74 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+/** Buckets closer than this (meters) count as the same cluster. */
+const CLUSTER_METERS = 60;
+/** At or past this fill the map centers on the fullest bucket instead of the cluster. */
+const NEEDS_EMPTYING_PERCENT = 80;
+
+type Focus = "fullest" | "cluster";
+
+function metersBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const dLat = (a.lat - b.lat) * 111_320;
+  const dLon = (a.lon - b.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dLat, dLon);
+}
+
+/** The bucket with the most sap in it, by how full it is. */
+function fullestOf(stations: StationView[]): StationView | null {
+  return stations.reduce<StationView | null>(
+    (best, station) => (!best || station.fillPercent > best.fillPercent ? station : best),
+    null,
+  );
+}
+
+/** Where most buckets are: the biggest group of buckets near each other. */
+function clusterOf(stations: StationView[]): StationView[] {
+  let best: StationView[] = [];
+  for (const station of stations) {
+    const near = stations.filter((other) => metersBetween(station, other) <= CLUSTER_METERS);
+    if (near.length > best.length) best = near;
+  }
+  return best;
+}
+
+/** The middle of `stations` and the closest zoom (up to the default) that shows them all. */
+function fitView(stations: StationView[], size: { width: number; height: number }): { lat: number; lon: number; zoom: number } {
+  if (stations.length === 0) return { ...GROVE_CENTER, zoom: DEFAULT_ZOOM };
+  const lat = stations.reduce((sum, station) => sum + station.lat, 0) / stations.length;
+  const lon = stations.reduce((sum, station) => sum + station.lon, 0) / stations.length;
+  let zoom = DEFAULT_ZOOM;
+  // Zoom out until every pin sits inside the view with room for the pin and its label.
+  while (zoom > MIN_ZOOM) {
+    const points = stations.map((station) => project(station.lat, station.lon, zoom));
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    if (Math.max(...xs) - Math.min(...xs) < size.width - 120 && Math.max(...ys) - Math.min(...ys) < size.height - 120) break;
+    zoom -= 1;
+  }
+  return { lat, lon, zoom };
+}
+
+/** Which view to open on: the fullest bucket if one needs emptying, otherwise where most buckets are. */
+function defaultFocus(stations: StationView[]): Focus {
+  const fullest = fullestOf(stations);
+  return fullest && fullest.fillPercent >= NEEDS_EMPTYING_PERCENT ? "fullest" : "cluster";
+}
+
+function viewFor(focus: Focus, stations: StationView[], size: { width: number; height: number }) {
+  if (focus === "fullest") {
+    const fullest = fullestOf(stations);
+    if (fullest) return { lat: fullest.lat, lon: fullest.lon, zoom: DEFAULT_ZOOM };
+  }
+  return fitView(clusterOf(stations), size);
+}
+
 function StationMarker({
   station,
   position,
   highlighted,
   showLocation,
+  latest,
   onSelect,
   onMoveEnd,
 }: {
@@ -73,6 +139,8 @@ function StationMarker({
   highlighted: boolean;
   /** Label the area once, under the first pin in it */
   showLocation: boolean;
+  /** Its most recent alert, for the hover card */
+  latest: LatestAlert | null;
   onSelect: () => void;
   /** Set for people who may move stations: the pin can be dragged, and this gets how far it went. */
   onMoveEnd?: (offset: Point) => void;
@@ -142,6 +210,13 @@ function StationMarker({
           {meta.label} · {formatLbsNumber(station.currentLbs)} /{" "}
           {formatLbsNumber(station.capacityLbs)} lbs
         </span>
+        {latest ? (
+          <span className={cx("mt-1 block border-t border-white/20 pt-1 text-[12px]", latest.active ? "text-[#FFD7A8]" : "opacity-80")}>
+            {latest.active ? "Alert: " : "Last alert: "}
+            {latest.label}
+            {latest.when ? ` · ${latest.when}` : ""}
+          </span>
+        ) : null}
       </span>
 
       {/* Ring pin: the ring color is the station's status */}
@@ -249,9 +324,16 @@ export default function StationsMap({
   const canMove = Boolean(onMove) && (moveMode === "always" || unlocked);
   // Where a pin was just dropped, shown until the saved spot comes back from the API.
   const [dropped, setDropped] = useState<Record<number, { lat: number; lon: number }>>({});
+  const { day } = useLive();
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(FALLBACK_SIZE);
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  // Opens on the fullest bucket when one needs emptying, otherwise on where most buckets are. The
+  // spot is kept until someone picks the other view or re-centers, so live updates never jump it.
+  // A `focus` spot (the station form's picker) wins over both.
+  const [centerMode, setCenterMode] = useState<Focus>(() => defaultFocus(stations));
+  const [autoCenter, setAutoCenter] = useState(() => viewFor(centerMode, stations, FALLBACK_SIZE));
+  const center = focus ? { lat: focus.lat, lon: focus.lon, zoom: DEFAULT_ZOOM } : autoCenter;
+  const [zoom, setZoom] = useState(center.zoom);
   /** How far the view has been dragged from the grove, in pixels at the current zoom. */
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -270,9 +352,8 @@ export default function StationsMap({
     return () => observer.disconnect();
   }, []);
 
-  // Everything is positioned relative to the map's centre point (the grove, or `focus`), which
-  // keeps CSS offsets small (global pixel coordinates at zoom 18+ are tens of millions).
-  const center = focus ?? GROVE_CENTER;
+  // Everything is positioned relative to the chosen centre (or `focus`), which keeps CSS
+  // offsets small (global pixel coordinates at zoom 18+ are tens of millions).
   const origin = project(center.lat, center.lon, zoom);
   const view = { x: origin.x + pan.x, y: origin.y + pan.y };
   const limit = PAN_LIMIT * 2 ** (zoom - DEFAULT_ZOOM);
@@ -360,10 +441,29 @@ export default function StationsMap({
     }
   }
 
-  const centred = pan.x === 0 && pan.y === 0 && zoom === DEFAULT_ZOOM;
+  const centred = pan.x === 0 && pan.y === 0 && zoom === center.zoom;
+  const fullest = fullestOf(stations);
+
+  /** Center on `next`, from the latest readings and the map's real size. */
+  function centerOn(next: Focus) {
+    const view = viewFor(next, stations, size);
+    setCenterMode(next);
+    setAutoCenter(view);
+    setZoom(view.zoom);
+    setPan({ x: 0, y: 0 });
+  }
+
+  function recenter() {
+    if (focus) {
+      setZoom(DEFAULT_ZOOM);
+      setPan({ x: 0, y: 0 });
+    } else centerOn(centerMode);
+  }
 
   return (
-    <div className="overflow-hidden rounded-2xl">
+    // overflow-clip, not hidden: a clipped box cannot be scrolled, so focusing a control near the
+    // edge (or scrollIntoView) never shifts the map inside its frame.
+    <div className="overflow-clip rounded-2xl">
       <div
         ref={containerRef}
         onPointerDown={handlePointerDown}
@@ -375,7 +475,7 @@ export default function StationsMap({
           event.currentTarget.scrollLeft = 0;
           event.currentTarget.scrollTop = 0;
         }}
-        className={`relative ${heightClass} touch-none overflow-hidden bg-[#E4EDDC] select-none`}
+        className={`relative ${heightClass} touch-none overflow-clip bg-[#E4EDDC] select-none`}
         style={{ cursor: dragging ? "grabbing" : onPlace ? "crosshair" : "grab" }}
       >
         {/* Moves with the drag; its origin is the grove centre. */}
@@ -416,6 +516,7 @@ export default function StationsMap({
                 position={{ x: Math.round((point.x - origin.x) * 10) / 10, y: Math.round((point.y - origin.y) * 10) / 10 }}
                 highlighted={highlightedId === station.bucketId}
                 showLocation={firstInArea}
+                latest={latestBucketAlert(day, station)}
                 onSelect={() => onSelect(station.bucketId)}
                 onMoveEnd={
                   onMove && canMove
@@ -442,14 +543,7 @@ export default function StationsMap({
               <path d="M2 7h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
           </MapButton>
-          <MapButton
-            label="Back to the grove"
-            onClick={() => {
-              setPan({ x: 0, y: 0 });
-              setZoom(DEFAULT_ZOOM);
-            }}
-            disabled={centred}
-          >
+          <MapButton label="Re-center" onClick={recenter} disabled={centred}>
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
               <circle cx="7" cy="7" r="2.5" stroke="currentColor" strokeWidth="1.4" />
               <path
@@ -466,21 +560,52 @@ export default function StationsMap({
           N <NorthIcon size={12} />
         </span>
 
-        {onMove && moveMode !== "always" ? (
-          <button
-            type="button"
-            onClick={() => setUnlocked((current) => !current)}
-            aria-pressed={unlocked}
-            className={`absolute bottom-3 left-3 z-20 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-sans text-sm font-semibold shadow-sm transition-colors ${
-              unlocked ? "border-accent bg-accent text-white" : "border-border bg-white text-text hover:bg-bg"
-            }`}
-          >
-            <LockIcon size={15} />
-            {unlocked ? "Done Moving" : "Move Pins"}
-          </button>
-        ) : null}
+        <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-end gap-2">
+          {onMove && moveMode !== "always" ? (
+            <button
+              type="button"
+              onClick={() => setUnlocked((current) => !current)}
+              aria-pressed={unlocked}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-sans text-sm font-semibold shadow-sm transition-colors ${
+                unlocked ? "border-accent bg-accent text-white" : "border-border bg-white text-text hover:bg-bg"
+              }`}
+            >
+              <LockIcon size={15} />
+              {unlocked ? "Done Moving" : "Move Pins"}
+            </button>
+          ) : null}
+          {/* What the map is centered on, and the other choice. */}
+          {stations.length > 1 && !focus ? (
+            <div
+              className="flex overflow-hidden rounded-lg border border-border bg-white text-xs font-semibold shadow-sm"
+              role="radiogroup"
+              aria-label="Center the map on"
+            >
+              {(
+                [
+                  ["fullest", fullest ? `Fullest · ${fullest.shortName} ${Math.round(fullest.fillPercent)}%` : "Fullest"],
+                  ["cluster", "Most buckets"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={centerMode === value}
+                  onClick={() => centerOn(value)}
+                  className={cx(
+                    "px-2.5 py-1.5 transition-colors",
+                    centerMode === value ? "bg-accent text-white" : "text-muted hover:bg-bg hover:text-text",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
         {unlocked && moveMode !== "always" ? (
-          <span className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-lg bg-white/90 px-3 py-1.5 text-sm text-text shadow-sm max-md:hidden">
+          <span className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-lg bg-white/90 px-3 py-1.5 text-sm text-text shadow-sm max-md:hidden">
             Drag a pin to move its bucket. It saves when you let go.
           </span>
         ) : null}
