@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useStorage } from "@/components/data/StorageProvider";
-import { ChevronRightIcon, CloseIcon, DropIcon, PlusIcon } from "@/components/icons";
+import { ChevronRightIcon, CloseIcon, PlusIcon } from "@/components/icons";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button, Card, cx, DataTable, Field, InfoBox, inputClass, Modal, NumberBox, PageHeader, StatCard } from "@/components/ui/ui";
@@ -212,16 +212,11 @@ export default function Storage({ day }: { day: LiveDay }) {
         subtitle="Unprocessed sap from every collection, waiting for the evaporator."
         actions={
           canLog ? (
-            <>
-              <Button variant="outline" onClick={() => setLogging("sapIn")}>
-                <PlusIcon size={16} />
-                Sap In
-              </Button>
-              <Button onClick={() => setLogging("syrupOut")}>
-                <DropIcon size={16} />
-                Syrup Out
-              </Button>
-            </>
+            // One button: the form picks sap in or syrup out. It opens on syrup out while sap is boiling.
+            <Button onClick={() => setLogging(stats.inEvaporatorLbs > 0 ? "syrupOut" : "sapIn")}>
+              <PlusIcon size={16} />
+              Log Evaporator
+            </Button>
           ) : null
         }
       />
