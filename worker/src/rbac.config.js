@@ -18,6 +18,7 @@ export const PERMISSIONS = {
   "stations:view": "See station cards and their open alerts",
   "stations:manage": "Add stations, edit bucket name, location, target weight and tare",
   "stations:maintenance": "Turn maintenance mode on and off",
+  "stations:calibrate": "Calibrate a station's scale and set up new scale boards (Calibrate page)",
   "alerts:view": "See the alert list",
   "alerts:resolve": "Acknowledge and resolve alerts",
   "collections:view": "See collection logs",
@@ -80,6 +81,7 @@ export const ROLES = {
       "batches:manage",
       "sensors:view",
       "stations:maintenance",
+      "stations:calibrate",
       "schedule:manage",
       "seasons:manage",
       "data:export",
@@ -115,6 +117,7 @@ export const COMPONENTS = {
   "nav.data": "collections:view",
   "nav.settings": "settings:view",
   "nav.account": "account:edit", // /account, from the profile menu
+  "nav.calibrate": "stations:calibrate", // /calibrate: calibrate a scale, flash a new board
   "nav.demo": "demo:use", // temporary Demo tab
 
   // Dashboard page (/)

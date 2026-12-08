@@ -297,6 +297,16 @@ export function WrenchIcon(props: IconProps) {
   );
 }
 
+/** A platform scale: the Calibrate page. */
+export function ScaleIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3 15.5h14M5 15.5l1.2-6.5h7.6l1.2 6.5" />
+      <path d="M10 9V6.5M7.5 4.5h5" />
+    </Svg>
+  );
+}
+
 export function CalendarIcon(props: IconProps) {
   return (
     <Svg {...props}>

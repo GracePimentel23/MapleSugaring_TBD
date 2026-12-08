@@ -15,6 +15,7 @@ import {
   GridIcon,
   LeafArrow,
   LeafMark,
+  ScaleIcon,
   WrenchIcon,
 } from "@/components/icons";
 import { useClubSettings } from "@/components/session/ClubSettingsProvider";
@@ -22,7 +23,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import EmptyingBanner from "@/components/stations/EmptyingBanner";
 import { Button, Card, cx } from "@/components/ui/ui";
 
-type PageId = "dashboard" | "stations" | "alerts" | "data" | "settings" | "account" | "demo";
+type PageId = "dashboard" | "stations" | "alerts" | "data" | "settings" | "account" | "calibrate" | "demo";
 
 const navItems: { id: PageId; href: string; label: string; Icon: typeof GridIcon }[] = [
   { id: "dashboard", href: "/", label: "Dashboard", Icon: GridIcon },
@@ -30,15 +31,20 @@ const navItems: { id: PageId; href: string; label: string; Icon: typeof GridIcon
   { id: "alerts", href: "/alerts", label: "Alerts", Icon: BellIcon },
   { id: "data", href: "/data/overview", label: "Data", Icon: BarsIcon },
   { id: "settings", href: "/settings", label: "Settings", Icon: GearIcon },
+  // Calibrate a station's scale, and set up (flash) a new scale board from the browser.
+  { id: "calibrate", href: "/calibrate", label: "Calibrate", Icon: ScaleIcon },
   // Temporary: load cell bench tools (tare, modes, calibration) for the sponsor video.
   { id: "demo", href: "/demo", label: "Demo", Icon: WrenchIcon },
 ];
 
 /**
  * On phones, Settings lives in the profile menu and alerts live behind the bell (its panel links
- * to the Alerts page), and Demo is desktop only, so none of them is in the tab bar.
+ * to the Alerts page), and Demo and Calibrate are desktop only (flashing a board needs a computer),
+ * so none of them is in the tab bar.
  */
-const mobileItems = navItems.filter((item) => item.id !== "settings" && item.id !== "alerts" && item.id !== "demo");
+const mobileItems = navItems.filter(
+  (item) => item.id !== "settings" && item.id !== "alerts" && item.id !== "demo" && item.id !== "calibrate",
+);
 
 /** The two widths of the side menu: a rail of icons, and open with labels. */
 const NAV_RAIL = 76;

@@ -1,108 +1,18 @@
 /**
  * The Demo tab (temporary, for the sponsor video): tare, station modes, reset history, clear alerts,
  * a test email, and a calibration with known weights (gym plates, or household items weighed on a
- * scale you trust). Open to guests on purpose (permission "demo:use" in rbac.config.js); take that
- * out of GUEST to lock it down.
+ * scale you trust). Permission "demo:use" (owners). The real, step by step calibration is the
+ * Calibrate page (calibration.js), which shares the helpers used here.
  */
 import { Router } from "express";
 import { config } from "./config.js";
 import { pool, withTransaction } from "./db.js";
-import { CALIBRATION_FORCED, calibrationFactor, calibrationFit, currentMode, MODES, netKg } from "./domain/rules.js";
-import { kgToLbs, lbsToKg } from "./domain/units.js";
-import { HttpError, idParam, optionalNumber, optionalText, wrap } from "./http.js";
+import { applyCalibration, driftLbsPerMinute, knownKgOf, loadBucket, scaleNow, settledScale } from "./calibration.js";
+import { calibrationFactor, calibrationFit, currentMode, MODES, netKg } from "./domain/rules.js";
+import { kgToLbs } from "./domain/units.js";
+import { HttpError, idParam, optionalText, wrap } from "./http.js";
 import { emailConfigured, lastEmailError, sendEmail } from "./notify.js";
 import { requirePermission } from "./rbac.js";
-
-/** Readings this recent count as "on the scale now"; the node sends one every 5 s. */
-const RECENT_SECONDS = 30;
-/** The last few readings must agree this closely before a tare or calibration point is taken. */
-const SETTLED_KG = 0.05;
-/** Units a known weight can be typed in, to kg. Kitchen and bathroom scales read any of these. */
-const UNIT_TO_KG = { lb: lbsToKg(1), oz: lbsToKg(1) / 16, kg: 1, g: 0.001 };
-
-async function loadBucket(db, bucketId) {
-  const bucket = (await db.query("select * from buckets where id = $1", [bucketId])).rows[0];
-  if (!bucket) throw new HttpError(404, "no such station");
-  return bucket;
-}
-
-/** The last 3 recent readings of the bucket's node: their average, and whether they agree. */
-async function scaleNow(db, bucket) {
-  const { rows } = await db.query(
-    `select weight_kg from readings
-      where node_id = $1 and kind <> 'nohx' and weight_kg between -1 and 55
-        and measured_at > now() - make_interval(secs => $2)
-      order by measured_at desc limit 3`,
-    [bucket.node_id, RECENT_SECONDS],
-  );
-  if (!rows.length) return null;
-  const weights = rows.map((row) => row.weight_kg);
-  return {
-    rawKg: weights.reduce((sum, value) => sum + value, 0) / weights.length,
-    settled: weights.length === 3 && Math.max(...weights) - Math.min(...weights) <= SETTLED_KG,
-  };
-}
-
-/** With force, a scale that is still moving is taken as it is (the average of its last readings). */
-async function settledScale(db, bucket, { force = false } = {}) {
-  const now = await scaleNow(db, bucket);
-  if (!now) throw new HttpError(409, "no reading from the scale in the last 30 seconds: is the bridge running?");
-  if (!now.settled && !force) throw new HttpError(409, "the scale is still settling; wait a few seconds and try again", { canForce: true });
-  return now;
-}
-
-/**
- * How fast the weight is changing, in lbs per minute, from the readings of the last minute (a line
- * fit). Shows creep: a scale that keeps sinking after a weight is put on has a problem in its mount.
- */
-function driftLbsPerMinute(rows, bucket) {
-  const cutoff = Date.now() - 60_000;
-  const points = rows
-    .filter((row) => new Date(row.measured_at).getTime() >= cutoff)
-    .map((row) => ({ t: new Date(row.measured_at).getTime() / 60_000, y: kgToLbs(netKg(row.weight_kg, bucket), 3) }));
-  if (points.length < 5) return null;
-  const n = points.length;
-  const meanT = points.reduce((sum, p) => sum + p.t, 0) / n;
-  const meanY = points.reduce((sum, p) => sum + p.y, 0) / n;
-  let top = 0;
-  let bottom = 0;
-  for (const p of points) {
-    top += (p.t - meanT) * (p.y - meanY);
-    bottom += (p.t - meanT) ** 2;
-  }
-  return bottom ? Math.round((top / bottom) * 100) / 100 : null;
-}
-
-/** { known, unit } (unit lb, oz, kg or g), or the older { knownLbs }, as kg. */
-function knownKgOf(body) {
-  if (body?.known === undefined && body?.knownLbs !== undefined) {
-    return lbsToKg(optionalNumber(body.knownLbs, "knownLbs", { min: 0.02, max: 120 }));
-  }
-  const unit = String(body?.unit ?? "lb");
-  if (!(unit in UNIT_TO_KG)) throw new HttpError(400, `unit must be one of ${Object.keys(UNIT_TO_KG).join(", ")}`);
-  const known = optionalNumber(body?.known, "known", { min: 0.000001 });
-  if (known === null) throw new HttpError(400, "known (the weight from your trusted scale) is required");
-  const kg = known * UNIT_TO_KG[unit];
-  if (kg < 0.01 || kg > 55) throw new HttpError(400, "the known weight must be between 10 g and 55 kg (121 lb)");
-  return kg;
-}
-
-/** Fits the bucket's points and saves the factor. Without force, a fit more than 2x off is refused. */
-async function applyCalibration(db, bucket, { force = false } = {}) {
-  const { rows } = await db.query("select known_kg, measured_kg from calibration_points where bucket_id = $1", [bucket.id]);
-  const points = rows.map((row) => ({ knownKg: row.known_kg, measuredKg: row.measured_kg }));
-  const factor = calibrationFactor(points, { force });
-  if (factor === null) {
-    const fit = calibrationFit(points);
-    if (fit === null) throw new HttpError(409, "record at least one known weight first");
-    if (force) {
-      throw new HttpError(409, `×${fit} is outside ${CALIBRATION_FORCED[0]} to ${CALIBRATION_FORCED[1]}: check the weights and the tare`);
-    }
-    throw new HttpError(409, `that would change the reading ×${fit} (more than 2x): check the weights and the tare, or force it`, { canForce: true });
-  }
-  await db.query("update buckets set calibration_factor = $2 where id = $1", [bucket.id, factor]);
-  return factor;
-}
 
 function bucketIdOf(req) {
   return idParam(req.body?.bucketId ?? req.query.bucket);

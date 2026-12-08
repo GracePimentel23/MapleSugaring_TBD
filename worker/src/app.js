@@ -14,6 +14,7 @@ import { ingestBatch, sweepOffline } from "./domain/ingest.js";
 import { resolveAlerts } from "./domain/alerts.js";
 import { MODES, netKg } from "./domain/rules.js";
 import { kgToLbs, lbsToKg } from "./domain/units.js";
+import { calibrationRouter } from "./calibration.js";
 import { demoRouter } from "./demo.js";
 import { checkIngestKey, gatewayKeysRouter } from "./gatewayKeys.js";
 import { HttpError, idParam, optionalDate, optionalNumber, optionalText, wrap } from "./http.js";
@@ -74,6 +75,7 @@ export function createApp() {
   app.use(authRouter());
   app.use(usersRouter());
   app.use(gatewayKeysRouter());
+  app.use(calibrationRouter());
   app.use(demoRouter());
 
   // ---- live updates -----------------------------------------------------------------------------
