@@ -4,7 +4,7 @@
 #
 #   deploy/import-db.sh 'postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require'
 #
-# (In Vercel: project tbd-api > Settings > Environment Variables > DATABASE_URL, or the Neon console's
+# (In Vercel: project tbd-api > Settings > Environment Variables > DATABASE_URL_UNPOOLED (the direct one, not the pooled DATABASE_URL), or the Neon console's direct
 # connection string.) The API is stopped during the copy, and a copy of the dump is kept in
 # deploy/backups/. Run it from the repo folder on the VM.
 set -euo pipefail
