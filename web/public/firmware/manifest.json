@@ -1,0 +1,26 @@
+{
+  "board": "Heltec WiFi LoRa 32 V3",
+  "built": "2026-12-07",
+  "source": "github.com/JassV9/maplebackend firmware/, commit 1e147c5",
+  "flash": { "mode": "dio", "freq": "80m", "size": "8MB" },
+  "kinds": {
+    "node": {
+      "label": "Scale node",
+      "files": [
+        { "path": "/firmware/node/bootloader.bin", "address": 0 },
+        { "path": "/firmware/node/partitions.bin", "address": 32768 },
+        { "path": "/firmware/node/boot_app0.bin", "address": 57344 },
+        { "path": "/firmware/node/app.bin", "address": 65536 }
+      ]
+    },
+    "gateway": {
+      "label": "Gateway",
+      "files": [
+        { "path": "/firmware/gateway/bootloader.bin", "address": 0 },
+        { "path": "/firmware/gateway/partitions.bin", "address": 32768 },
+        { "path": "/firmware/gateway/boot_app0.bin", "address": 57344 },
+        { "path": "/firmware/gateway/app.bin", "address": 65536 }
+      ]
+    }
+  }
+}
