@@ -71,6 +71,8 @@ services:
     environment:
       PORT: 3000
       WORKER_URL: http://worker:4000
+      # Sample sap and weather data is off on the VM; DEMO_DATA=on in deploy/.env lets each device pick it in Settings.
+      DEMO_DATA: ${DEMO_DATA:-off}
     ports:
       - "${WEB_PORT:-3000}:3000"
     healthcheck: *node-healthcheck
