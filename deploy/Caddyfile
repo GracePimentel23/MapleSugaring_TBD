@@ -1,0 +1,10 @@
+# HTTPS for the site (compose profile "https", see vm.compose.yml). Set in deploy/.env:
+#   SITE_DOMAIN  the VM's name, e.g. maplesugaring03.webdev.gccis.rit.edu
+#   TLS          "internal" (default): a self-signed certificate. Works on a VM only reachable on
+#                the RIT network; browsers warn once and Google sign-in still works.
+#                Or an email address: a free Let's Encrypt certificate, if the VM is reachable from
+#                the internet on ports 80 and 443.
+{$SITE_DOMAIN} {
+	tls {$TLS:internal}
+	reverse_proxy web:3000
+}

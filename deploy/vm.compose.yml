@@ -1,9 +1,12 @@
-# TBD on its own VM (maplesugaring02): Postgres, the worker (API + LoRa ingest) and the web app.
-# The site is published on port 3000, the port ITS opened; the worker and the database stay on
-# the internal Docker network (the browser reaches the API through the web app's /api proxy).
+# TBD on its own VM (any Linux with Docker): Postgres, the worker (API + LoRa ingest) and the web app.
+# The site is published on WEB_PORT (default 3000); the worker and the database stay on the internal
+# Docker network (the browser reaches the API through the web app's /api proxy).
+# Optional HTTPS (needed for Google sign-in): set COMPOSE_PROFILES=https and SITE_DOMAIN in deploy/.env,
+# and Caddy serves the site on ports 80/443 with a certificate (see deploy/Caddyfile).
 #
 #   setup:  cp deploy/.env.example deploy/.env   then fill it in (it is gitignored)
-#   start:  deploy/update.sh all                  (or: sudo docker compose -f deploy/vm.compose.yml up -d --build)
+#   start:  sudo docker compose -f deploy/vm.compose.yml up -d --build
+#   update: git pull, then deploy/update.sh all
 #   stop:   sudo docker compose -f deploy/vm.compose.yml down   (add -v to drop the data)
 #
 # deploy/.env is read twice: by Compose for ${...} below, and passed whole to the worker.
@@ -75,5 +78,25 @@ services:
       worker:
         condition: service_healthy
 
+  # HTTPS in front of the web app, only with COMPOSE_PROFILES=https in deploy/.env.
+  https:
+    container_name: TBD_HTTPS
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
+      TLS: ${TLS:-internal}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tbd_caddy:/data
+    depends_on:
+      web:
+        condition: service_healthy
+
 volumes:
   tbd_pg:
+  tbd_caddy:

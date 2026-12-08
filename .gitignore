@@ -59,3 +59,6 @@ deploy/.env
 bridge/bridge.env
 bridge/spool.jsonl
 __pycache__/
+
+# Database dumps from deploy/backup.sh and deploy/import-db.sh
+deploy/backups/
