@@ -22,8 +22,8 @@ fi
 devices="$(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | wc -l)"
 if [ "$devices" -gt 1 ] && ! grep -q '^SERIAL_PORT=/dev/' "$HERE/bridge.env"; then
   echo "More than one USB serial device is plugged in. Set SERIAL_PORT in bridge.env to our gateway,"
-  echo "using its stable name from this list (it survives replugging):"
-  ls -l /dev/serial/by-id/ 2>/dev/null || ls /dev/ttyUSB* /dev/ttyACM*
+  echo "using its USB port name from this list (Heltec boards all share one serial number, so by-id names clash):"
+  ls -l /dev/serial/by-path/ 2>/dev/null || ls /dev/ttyUSB* /dev/ttyACM*
   exit 1
 fi
 

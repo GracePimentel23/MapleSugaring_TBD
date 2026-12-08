@@ -17,7 +17,8 @@ over LoRa. This repo is a small monorepo:
 
 Deploying on Vercel (free): see [docs/VERCEL.md](docs/VERCEL.md). On the VM: [docs/DEPLOY.md](docs/DEPLOY.md).
 
-The gateway side (firmware, `server.py`) lives in [JassV9/maplebackend](https://github.com/JassV9/maplebackend).
+Board firmware (scale node and gateway) is in [firmware/](firmware/README.md); the Pi bridge is in [bridge/](bridge/README.md).
+The older prototype repo, [JassV9/maplebackend](https://github.com/JassV9/maplebackend), is history only.
 
 ## Run everything on your PC
 
@@ -120,6 +121,7 @@ Browser calls go to `/api/<path>` on the web app, which forwards to the worker.
 | POST | `/ingest` | Gateway lines `{gateway, lines: [...]}`, header `X-Ingest-Key` (see "Ingest keys" below) |
 | GET | `/live` | `{version}`: changes whenever a reading, alert, collection or node status changes; pages poll it |
 | GET/POST | `/demo`, `/demo/tare`, `/demo/mode`, `/demo/reset`, `/demo/clear-alerts`, `/demo/test-email`, `/demo/calibration/*` | The temporary Demo tab (open to guests via `demo:use`) |
+| GET/POST/DELETE | `/calibration`, `/calibration/tare`, `/calibration/points[/:id]`, `/calibration/apply`, `/calibration/reset` | The Calibrate page: zero a scale, record known weights, save the correction (`stations:calibrate`) |
 | GET/POST/DELETE | `/gateway-keys`, `/gateway-keys/:id` | Per-gateway bridge keys: list, make (`{gateway}`, key shown once), revoke (owner) |
 | GET | `/auth/me` | `{authEnabled, user, role, permissions, components, roles}`: who is looking, which cards they see, and every role's permissions |
 | GET | `/auth/google`, `/auth/google/callback` | Google sign-in redirect and callback |
@@ -146,7 +148,7 @@ Station modes: **normal** (a sudden drop of at least 1 kg and half the weight is
 alert, emailed when `RESEND_API_KEY` and `ALERT_EMAIL_TO` are set), **collection** (the drop is logged as an
 automatic collection, no alert) and **maintenance** (weight changes count for nothing, no alerts). Collection
 and maintenance switch back to normal after `MODE_MINUTES` (30). Weights shown are the node's reading minus
-the station's tare, times its calibration factor (set from known weights on the Demo tab).
+the station's tare, times its calibration factor (set from known weights on the Calibrate page).
 
 Ingest rules (same thresholds as maplebackend's parser): bucket full at 90 % (critical alert), weight outside -1 to 55 kg,
 missing HX711, and a station goes offline after 15 minutes of silence.
@@ -161,12 +163,14 @@ run on the VM; add a new numbered file instead. `003_google_login.sql` adds role
 
 ## Deploying on the VM
 
-The site runs on its own VM, maplesugaring02.webdev.gccis.rit.edu, at http://maplesugaring02.webdev.gccis.rit.edu:3000
-(port 3000 is the one ITS opened). `deploy/vm.compose.yml` runs three containers: `TBD_DB` (Postgres 17,
+Any Linux VM with Docker runs the whole system (the team used RIT VMs; the hand-off is a fresh one).
+`deploy/vm.compose.yml` runs three containers: `TBD_DB` (Postgres 17,
 data in the `tbd_pg` volume), `TBD_WKR` (the worker, internal only) and `TBD_WEB` (the site on :3000, which
 forwards `/api/*` to the worker). Each Node service is built with `npm ci && npm run build && npm start`
 and health-checked on `GET /health`. Settings and secrets live in `deploy/.env` on the VM (gitignored;
-start from `deploy/.env.example`). Step by step: [docs/DEPLOY.md](docs/DEPLOY.md).
+start from `deploy/.env.example`). Turn on the `https` profile (Caddy, `deploy/Caddyfile`) for Google sign-in.
+Copy data from another database with `deploy/import-db.sh`; nightly backups with `deploy/backup.sh`.
+Step by step: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 **Pull to deploy.** After a one-time `deploy/install-hook.sh`, every `git pull` in the repo on the VM runs
 `deploy/update.sh`, which rebuilds only what changed (web, worker or both), restarts it, and waits

@@ -1,7 +1,7 @@
 {
   "board": "Heltec WiFi LoRa 32 V3",
   "built": "2026-12-07",
-  "source": "github.com/JassV9/maplebackend firmware/, commit 1e147c5",
+  "source": "firmware/ in this repo",
   "flash": { "mode": "dio", "freq": "80m", "size": "8MB" },
   "kinds": {
     "node": {

@@ -24,7 +24,7 @@ journalctl -u maple-bridge -f
 ```
 
 The service restarts the bridge if it stops and after a reboot. If ours is the only board on the Pi it finds
-it by itself; on a Pi shared with another team, set `SERIAL_PORT=/dev/serial/by-id/...` to our gateway so
+it by itself; on a Pi shared with another team, set `SERIAL_PORT=/dev/serial/by-path/...` to our gateway (the by-id names clash, since Heltec boards share one serial number) so
 the bridge never opens their board (`pi-setup.sh` stops and lists the names when more than one is plugged in). A Pi on Wi-Fi only needs to reach the internet; readings are saved in
 `spool.jsonl` while it is offline.
 
